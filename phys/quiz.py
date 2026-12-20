@@ -80,7 +80,7 @@ def choice(question: str, options: list[str], correct: int | list[int],
       if (!good) root.querySelectorAll(".pq-opt").forEach((o) => {{
         if (right.includes(+o.dataset.i)) o.classList.add("ok");
       }});
-      fb.innerHTML = (good ? "<b>Верно.</b> " : "<b>Пока нет.</b> ") + explain;
+      fb.innerHTML = (good ? "<b>Верно.</b> " : "<b>Неверно.</b> ") + explain;
       fb.classList.add("show");
     }};
   }});
@@ -104,7 +104,7 @@ def numeric(question: str, answer: float, unit: str = "", tol: float = 0.05,
   <div class="pq-q">{question}</div>
   <div>
     <input class="pq-num" id="{uid}-in" placeholder="ответ"
-           inputmode="decimal" autocomplete="off">
+           inputmode="{'text' if answer < 0 else 'decimal'}" autocomplete="off">
     <span class="pq-unit">{unit}</span>
     <button id="{uid}-btn">Проверить</button>
   </div>
@@ -118,17 +118,17 @@ def numeric(question: str, answer: float, unit: str = "", tol: float = 0.05,
   const ans = {answer!r}, tol = {tol!r};
   const explain = {json.dumps(explain, ensure_ascii=False)};
   function check() {{
-    const raw = inp.value.replace(",", ".").replace(/\\s/g, "")
+    const raw = inp.value.replace(/−/g, "-").replace(",", ".").replace(/\\s/g, "")
       .replace(/·10\\^?/, "e").replace(/\\*10\\^?/, "e");
-    const v = parseFloat(raw);
-    if (isNaN(v)) {{
-      fb.innerHTML = "Введите число. Степень можно записать так: 1.5e-10.";
+    const v = Number(raw);
+    if (!raw || !Number.isFinite(v)) {{
+      fb.innerHTML = "Введите число. Например, 1,5 · 10⁻¹⁰ можно ввести как 1.5e-10.";
       fb.classList.add("show"); return;
     }}
     const good = Math.abs(v - ans) <= Math.abs(ans) * tol + 1e-30;
     fb.innerHTML = (good
       ? "<b>Верно.</b> "
-      : "<b>Не сходится.</b> Правильный ответ: " + ans.toPrecision(3) + ". ") + explain;
+      : "<b>Проверьте расчёт.</b> Должно получиться " + ans.toPrecision(3) + ". ") + explain;
     fb.classList.add("show");
   }}
   btn.onclick = check;
@@ -142,9 +142,12 @@ def numeric(question: str, answer: float, unit: str = "", tol: float = 0.05,
 def reveal(question: str, answer: str, button: str = "Показать разбор") -> HTML:
     """Качественный вопрос: сначала думаем сами, потом открываем разбор."""
     uid = _uid()
+    if question.startswith("Показать ") and button == "Показать разбор":
+        button, question = question, ""
+    prompt = f'<div class="pq-q">{question}</div>' if question else ""
     html = _CSS + f"""
 <div class="phys-quiz" id="{uid}">
-  <div class="pq-q">{question}</div>
+  {prompt}
   <button id="{uid}-btn" style="margin-left:0">{button}</button>
   <div class="pq-fb" id="{uid}-fb">{answer}</div>
 </div>
@@ -152,9 +155,10 @@ def reveal(question: str, answer: str, button: str = "Показать разб�
 (function () {{
   const btn = document.getElementById("{uid}-btn");
   const fb = document.getElementById("{uid}-fb");
+  const label = btn.textContent;
   btn.onclick = () => {{
     fb.classList.toggle("show");
-    btn.textContent = fb.classList.contains("show") ? "Скрыть разбор" : "{button}";
+    btn.textContent = fb.classList.contains("show") ? "Скрыть разбор" : label;
   }};
 }})();
 </script>

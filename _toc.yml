@@ -44,6 +44,58 @@ parts:
       - file: grade8/lessons/27-podgotovka-kr
       - file: grade8/lessons/28-kontrolnaya
 
+  - caption: 8 класс · Электрические заряды и ток
+    chapters:
+      - file: grade8/lessons/29-elektrizatsiya
+      - file: grade8/lessons/30-induktsiya-i-kontakt
+      - file: grade8/lessons/31-zakon-kulona
+      - file: grade8/lessons/32-elektricheskoe-pole
+      - file: grade8/lessons/33-stroenie-atoma
+      - file: grade8/lessons/34-sohranenie-zaryada
+      - file: grade8/lessons/35-zadachi-zaryady
+      - file: grade8/lessons/36-elektricheskiy-tok
+      - file: grade8/lessons/37-deystviya-toka
+      - file: grade8/lessons/38-pole-v-veshchestve
+
+  - caption: 8 класс · Постоянный электрический ток
+    chapters:
+      - file: grade8/lessons/39-tok-v-sredah
+      - file: grade8/lessons/40-elektricheskaya-tsep
+      - file: grade8/lessons/41-lr-sila-toka
+      - file: grade8/lessons/42-lr-napryazhenie
+      - file: grade8/lessons/43-soprotivlenie
+      - file: grade8/lessons/44-lr-soprotivlenie
+      - file: grade8/lessons/45-zakon-oma
+      - file: grade8/lessons/46-lr-zakon-oma
+      - file: grade8/lessons/47-soedineniya
+      - file: grade8/lessons/48-lr-summa-napryazheniy
+      - file: grade8/lessons/49-lr-summa-tokov
+      - file: grade8/lessons/50-zadachi-tsepi
+      - file: grade8/lessons/51-rabota-i-moshchnost
+      - file: grade8/lessons/52-lr-moshchnost
+      - file: grade8/lessons/53-bytovye-tsepi
+
+  - caption: 8 класс · Магниты и повторение постоянного тока
+    chapters:
+      - file: grade8/lessons/54-postoyannye-magnity
+      - file: grade8/lessons/55-issledovanie-poley
+      - file: grade8/lessons/56-magnitnoe-pole-zemli
+      - file: grade8/lessons/57-podgotovka-tok
+      - file: grade8/lessons/58-kontrolnaya-tok
+      - file: grade8/lessons/59-chtenie-tok
+
+  - caption: 8 класс · Электромагнитные явления и повторение
+    chapters:
+      - file: grade8/lessons/60-opyt-ersteda
+      - file: grade8/lessons/61-lr-sila-ampera
+      - file: grade8/lessons/62-lr-elektrodvigatel
+      - file: grade8/lessons/63-elektromagnitnaya-induktsiya
+      - file: grade8/lessons/64-elektrogenerator
+      - file: grade8/lessons/65-podgotovka-elektromagnetizm
+      - file: grade8/lessons/66-kontrolnaya-elektromagnetizm
+      - file: grade8/lessons/67-chtenie-teplota
+      - file: grade8/lessons/68-chtenie-magnetizm
+
   - caption: 8 класс · Самостоятельные работы
     chapters:
       - file: grade8/samostoyatelnye/sr-01-stroenie-veshchestva
@@ -53,3 +105,12 @@ parts:
       - file: grade8/samostoyatelnye/sr-05-kolichestvo-teploty
       - file: grade8/samostoyatelnye/sr-06-toplivo-i-plavlenie
       - file: grade8/samostoyatelnye/sr-07-isparenie-kipenie-vlazhnost
+      - file: grade8/samostoyatelnye/sr-08-elektrizatsiya-i-pole
+      - file: grade8/samostoyatelnye/sr-09-zaryad-i-atom
+      - file: grade8/samostoyatelnye/sr-10-tok-i-deystviya
+      - file: grade8/samostoyatelnye/sr-11-tok-i-napryazhenie
+      - file: grade8/samostoyatelnye/sr-12-zakon-oma
+      - file: grade8/samostoyatelnye/sr-13-soedineniya
+      - file: grade8/samostoyatelnye/sr-14-rabota-toka
+      - file: grade8/samostoyatelnye/sr-15-magnity
+      - file: grade8/samostoyatelnye/sr-16-induktsiya

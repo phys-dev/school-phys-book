@@ -18,3 +18,12 @@ div.admonition.tb {
   background: rgba(209, 73, 91, 0.07);
 }
 div.admonition.tb > .admonition-title { background: rgba(209, 73, 91, 0.16); }
+
+/* Длинное название урока вместе со ссылкой на заголовок на узком экране. */
+@media (max-width: 480px) {
+  article.bd-article h1, article.bd-article h2, article.bd-article h3 {
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+  article.bd-article h1 { font-size: 1.65rem; }
+}

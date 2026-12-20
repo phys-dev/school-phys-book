@@ -28,6 +28,18 @@ parse:
 
 sphinx:
   config:
+    # Стандартные расширения Jupyter Book 1.x без sphinx_thebe.
+    # В статической книге нет подключения к ядру, а Thebe дважды объявляет THEBE_JS_URL.
+    extensions:
+      - sphinx_togglebutton
+      - sphinx_copybutton
+      - myst_nb
+      - jupyter_book
+      - sphinx_comments
+      - sphinx_external_toc
+      - sphinx.ext.intersphinx
+      - sphinx_design
+      - sphinx_book_theme
     language: ru
     html_show_copyright: false
     # MathJax копируется как есть (extra_path), иначе Jupyter Book подключит его
