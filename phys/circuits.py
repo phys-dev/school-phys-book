@@ -25,6 +25,7 @@ _DRAW = """
   }
   function cell(x,y,v){
     rect(x-11,y-22,22,44,'#fbfcfd','#fbfcfd');
+    wire(x-12,y,x-7,y);wire(x+7,y,x+12,y);
     seg(x-7,y-23,x-7,y+23,ink,3);seg(x+7,y-12,x+7,y+12,ink,5);
     text('+',x-24,y-17,20,red,true);text('−',x+24,y-17,20,blue,true);
     if(v)text(v,x,y+39,17,ink,true);

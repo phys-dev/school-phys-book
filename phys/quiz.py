@@ -91,13 +91,16 @@ def choice(question: str, options: list[str], correct: int | list[int],
 
 
 def numeric(question: str, answer: float, unit: str = "", tol: float = 0.05,
-            explain: str = "") -> HTML:
+            explain: str = "", *, abs_tol: float | None = None) -> HTML:
     """Задание с числовым ответом.
 
     :param answer: правильное значение;
     :param unit: единица измерения, в которой ждём ответ;
     :param tol: допустимое относительное отклонение (0.05 — это 5 %).
+    :param abs_tol: допуск в единицах ответа. Если задан, заменяет относительный.
     """
+    if tol < 0 or (abs_tol is not None and abs_tol < 0):
+        raise ValueError("Допуск не может быть отрицательным")
     uid = _uid()
     html = _CSS + f"""
 <div class="phys-quiz" id="{uid}">
@@ -116,6 +119,7 @@ def numeric(question: str, answer: float, unit: str = "", tol: float = 0.05,
   const btn = document.getElementById("{uid}-btn");
   const fb = document.getElementById("{uid}-fb");
   const ans = {answer!r}, tol = {tol!r};
+  const bound = {json.dumps(abs_tol)} ?? Math.abs(ans) * tol;
   const explain = {json.dumps(explain, ensure_ascii=False)};
   function check() {{
     const raw = inp.value.replace(/−/g, "-").replace(",", ".").replace(/\\s/g, "")
@@ -125,10 +129,10 @@ def numeric(question: str, answer: float, unit: str = "", tol: float = 0.05,
       fb.innerHTML = "Введите число. Например, 1,5 · 10⁻¹⁰ можно ввести как 1.5e-10.";
       fb.classList.add("show"); return;
     }}
-    const good = Math.abs(v - ans) <= Math.abs(ans) * tol + 1e-30;
+    const good = Math.abs(v - ans) <= bound + Number.EPSILON * Math.max(Math.abs(ans), Math.abs(v));
     fb.innerHTML = (good
       ? "<b>Верно.</b> "
-      : "<b>Проверьте расчёт.</b> Должно получиться " + ans.toPrecision(3) + ". ") + explain;
+      : "<b>Проверьте расчёт.</b> Должно получиться " + ans.toLocaleString('ru-RU', {{useGrouping:false, maximumSignificantDigits:6}}) + ". ") + explain;
     fb.classList.add("show");
   }}
   btn.onclick = check;

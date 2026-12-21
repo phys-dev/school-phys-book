@@ -308,7 +308,10 @@ def drift():
     clear();
     rect(30,67,540,126,'#eaf3fa');
     seg(300,54,300,206,green,2,[5,4]);
-    for(const p of particles)charge(p.x+30,p.y,-1,6.6);
+    const tracked=particles[22];
+    for(const p of particles)if(p!==tracked)charge(p.x+30,p.y,-1,6.6);
+    circle(tracked.x+30,tracked.y,9.5,'#fff','#e28500',3);
+    charge(tracked.x+30,tracked.y,-1,6.6);
     if(field){
       text('Поле и ток',130,28,18,ink,true);
       arrow(300-72*field,28,300+72*field,28,red,4);
@@ -356,10 +359,10 @@ def effects():
     text(!t?'До включения':d>0?'Медь слева':'Медь справа',300,224,18,ink,true);
     circle(500,129,66,'white',grey);
     seg(500,68,500,190,line,2,[4,4]);
-    text('С',500,54,15,grey);
     const theta=s*.63;
-    arrow(500,129,500+53*Math.sin(theta),129-53*Math.cos(theta),red,6,15);
-    arrow(500,129,500-53*Math.sin(theta),129+53*Math.cos(theta),blue,6,15);
+    text('N',500+78*Math.sin(theta),129-78*Math.cos(theta),16,blue,true);
+    arrow(500,129,500+53*Math.sin(theta),129-53*Math.cos(theta),blue,6,15);
+    arrow(500,129,500-53*Math.sin(theta),129+53*Math.cos(theta),red,6,15);
     circle(500,129,5,ink);
     text(!s?'До включения':s>0?'Вправо':'Влево',500,224,18,ink,true);
     out.textContent=t===0?'Начало опыта. Ток ещё не включён.':

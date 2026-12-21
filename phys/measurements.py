@@ -144,12 +144,15 @@ _EXPERIMENTS = {
     "wires": (
         ["Длина, м", "Сечение, мм²", "U, В", "I, А"],
         [("А. Никелин", 1, 0.1, 0.40, 0.10), ("Б. Никелин", 2, 0.1, 0.80, 0.10),
-         ("В. Никелин", 1, 0.2, 0.20, 0.10), ("Г. Нихром", 1, 0.1, 1.10, 0.10)],
+         ("В. Никелин", 1, 0.2, 0.20, 0.10), ("Г. Нихром", 1, 0.1, 1.10, 0.10),
+         ("А, повтор", 1, 0.1, 0.40, 0.10)],
         """
         if(a.some(row=>row.some(v=>v<=0)))return 'Для расчёта нужны положительные длина, площадь, напряжение и сила тока.';
+        if(a[0][0]!==a[4][0]||a[0][1]!==a[4][1])return 'При повторном измерении длина и сечение проволоки А должны остаться прежними.';
         const rs=a.map(([l,s,u,i])=>u/i);
         return a.map(([l,s],j)=>names[j]+' — '+fmt(rs[j])+' Ом, ρ ≈ '+fmt(rs[j]*s/l)+' Ом·мм²/м').join(' · ')+
-          '. Отношения сопротивлений Б/А, А/В и Г/А равны '+[rs[1]/rs[0],rs[0]/rs[2],rs[3]/rs[0]].map(fmt).join(' · ')+'.';
+          '. Отношения сопротивлений Б/А, А/В и Г/А равны '+[rs[1]/rs[0],rs[0]/rs[2],rs[3]/rs[0]].map(fmt).join(' · ')+
+          '. Расхождение для А '+fmt(Math.abs(rs[4]-rs[0]))+' Ом.';
         """),
     "slope": (
         ["U, В", "I лампы, А"],
@@ -217,8 +220,23 @@ _EXPERIMENTS = {
         """
         if(a.some(v=>v.some(x=>x<=0)))return 'Укажите положительные напряжение, силу тока и время.';
         const heat=a.map(([u,i,t])=>u*i*t/1000);
-        return 'Выделилось в резисторе '+heat.map(q=>fmt(q)+' Дж').join(' и ')+
-          '. Отношение Q₂/Q₁ равно '+fmt(heat[1]/heat[0])+'.';
+        return a.map(([u,i,t],j)=>'Опыт '+names[j]+'. Мощность '+fmt(u*i/1000)+' Вт, работа '+
+          fmt(heat[j])+' Дж, выделилось '+fmt(heat[j])+' Дж.').join(' ')+
+          ' Отношение Q₂/Q₁ равно '+fmt(heat[1]/heat[0])+'. '+
+          (a[0][2]===a[1][2]?'Квадрат отношения напряжений '+fmt((a[1][0]/a[0][0])**2)+'.':
+            'Время нагревания разное. Учтите отношение времён.');
+        """),
+    "heater_efficiency": (
+        ["m, г", "t₁, °C", "t₂, °C", "U, В", "I, А", "τ, с"],
+        [("Вода", 100, 20, 27, 6, 2, 300)],
+        """
+        const [m,t1,t2,u,i,tau]=a[0];
+        if(Math.min(m,u,i,tau)<=0)return 'Укажите положительные массу, напряжение, силу тока и время.';
+        if(t2<=t1)return 'При нагревании воды конечная температура должна быть выше начальной.';
+        const q=4.2*m*(t2-t1), w=u*i*tau;
+        return 'Вода получила '+fmt(q)+' Дж. Работа тока '+fmt(w)+' Дж. КПД нагревателя ≈ '+
+          fmt(Math.round(1000*q/w)/10)+' %.'+
+          (q>w?' Получилось больше 100 %. Проверьте измерения и единицы величин.':'');
         """),
     "lamp_work": (
         ["I, мА", "U, В", "t, с"],
@@ -279,6 +297,29 @@ _EXPERIMENTS = {
         """
         return 'Смещение проводника. '+a.map(([p,t],i)=>names[i]+' '+(t>p?'+':'')+fmt(t-p)+' мм').join(' · ');
         """),
+    "coil_force": (
+        ["I, мА", "Показание датчика, мН"],
+        [("До опыта", 0, 0.1), ("А₁", 100, 1.3), ("А₂", 200, 2.5),
+         ("Б₁", 100, -1.1), ("Б₂", 200, -2.3), ("После опыта", 0, 0.1)],
+        """
+        if(a[0][0]!==0||a[5][0]!==0)return 'Начальный и конечный отсчёты снимают без тока.';
+        if(a.slice(1,5).some(([i])=>i<=0))return 'В опытах А и Б укажите положительные значения силы тока.';
+        const f0=a[0][1];
+        return a.slice(1,5).map(([,f],j)=>names[j+1]+' '+fmt(f-f0)+' мН').join(' · ')+
+          '. Изменение показания без тока '+fmt(a[5][1]-f0)+' мН.';
+        """),
+    "lift_efficiency": (
+        ["m, г", "h, см", "U, В", "I, А", "t, с"],
+        [("1", 50, 40, 3, 0.10, 2.0), ("2", 50, 40, 3, 0.10, 2.1)],
+        """
+        if(a.some(row=>row.some(v=>v<=0)))return 'Для расчёта нужны положительные значения всех величин.';
+        return a.map(([m,h,u,i,t],j)=>{
+          const useful=(m/1000)*10*(h/100), w=u*i*t;
+          return 'Опыт '+names[j]+'. Полезная работа '+fmt(useful)+' Дж, работа тока '+fmt(w)+
+            ' Дж. КПД ≈ '+fmt(Math.round(1000*useful/w)/10)+' %.'+
+            (useful>w?' Получилось больше 100 %. Проверьте измерения и единицы величин.':'');
+        }).join(' ');
+        """),
     'motor': (
         ['Число оборотов', 'Время, с'],
         [('А', 12, 4), ('Б', 11, 4), ('Повтор А', 13, 4)],
@@ -310,7 +351,7 @@ _EXPERIMENTS = {
 def table(experiment: str) -> HTML:
     """Вывести редактируемый пример. Расчёт выполняется локально в браузере."""
     columns, rows, calculation = _EXPERIMENTS[experiment]
-    signed = experiment in {"fields", "compass", "polarization", "faraday"}
+    signed = experiment in {"fields", "compass", "polarization", "faraday", "coil_force"}
     mode = "text" if signed else "decimal"
     uid = f"experiment-{next(_ids)}"
     head = "".join(f'<th scope="col">{escape(c)}</th>' for c in columns)
@@ -327,8 +368,8 @@ def table(experiment: str) -> HTML:
 <div id="{uid}" class="phys-data">
   <strong>Ваши измерения</strong>
   <div>Замените числа в примере своими. Расчёт обновится сразу.</div>
-  <table style="table-layout:fixed;display:table"><thead><tr><th scope="col">Опыт</th>{head}</tr></thead>
-  <tbody>{''.join(body)}</tbody></table>
+  <div style="overflow-x:auto"><table style="table-layout:fixed;display:table;min-width:{5 * (1 + len(columns))}em"><thead><tr><th scope="col">Опыт</th>{head}</tr></thead>
+  <tbody>{''.join(body)}</tbody></table></div>
   <div class="pd-result" role="status"></div>
   <button type="button">Вернуть пример</button>
 </div>

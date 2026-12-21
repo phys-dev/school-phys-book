@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="132" viewBox="0 0 760 132">
+  <title>Схемы к задачам 3 и 4, вариант 1</title>
+  <rect width="760" height="132" rx="8" fill="#f3f7fa"/>
+  <g stroke="#193650" stroke-width="2.6" fill="none">
+    <path d="M40 79 H90 M290 79 H340"/>
+    <path d="M90 79 V49 H290 V109 H90 Z"/>
+    <circle cx="90" cy="79" r="3.3" fill="#193650"/>
+    <circle cx="290" cy="79" r="3.3" fill="#193650"/>
+    <rect x="152" y="34" width="76" height="30" fill="white"/>
+    <rect x="152" y="94" width="76" height="30" fill="white"/>
+    <path d="M420 79 H460 M590 79 H720"/>
+    <path d="M460 79 V49 H590 V109 H460 Z"/>
+    <circle cx="460" cy="79" r="3.3" fill="#193650"/>
+    <circle cx="590" cy="79" r="3.3" fill="#193650"/>
+    <rect x="487" y="34" width="76" height="30" fill="white"/>
+    <rect x="487" y="94" width="76" height="30" fill="white"/>
+    <rect x="617" y="64" width="76" height="30" fill="white"/>
+    <circle cx="40" cy="79" r="4" fill="white"/>
+    <circle cx="340" cy="79" r="4" fill="white"/>
+    <circle cx="420" cy="79" r="4" fill="white"/>
+    <circle cx="720" cy="79" r="4" fill="white"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="18" text-anchor="middle" fill="#193650">
+    <text x="190" y="23">3.   U = 3 В</text>
+    <text x="570" y="23">4.   U = 5 В</text>
+    <text x="190" y="55">6 Ом</text>
+    <text x="190" y="115">12 Ом</text>
+    <text x="525" y="55">12 Ом</text>
+    <text x="525" y="115">12 Ом</text>
+    <text x="655" y="85">4 Ом</text>
+  </g>
+</svg>

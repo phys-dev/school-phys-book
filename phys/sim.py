@@ -30,7 +30,7 @@ _CSS = """
 .phys-sim .ps-title { font-weight: 600; margin-bottom: 8px; font-size: 0.98em; }
 .phys-sim .ps-row { display: flex; flex-wrap: wrap; gap: 12px 18px;
   align-items: center; margin-top: 10px; font-size: 0.9em; }
-.phys-sim label { display: flex; align-items: center; gap: 8px; }
+.phys-sim label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .phys-sim input[type=range] { width: 150px; accent-color: #3a8fb7; }
 .phys-sim button { font: inherit; padding: 5px 13px; border-radius: 6px; cursor: pointer;
   border: 1px solid rgba(128, 140, 155, 0.5); background: rgba(58, 143, 183, 0.12); }
@@ -57,6 +57,7 @@ _SHELL = """
   const out = document.getElementById("__ID__-out");
   const P = __PARAMS__;
   const el = (n) => root.querySelector('[data-name="' + n + '"]');
+  const decimal = (x, digits) => x.toFixed(digits).replace(".", ",");
   let running = true, visible = true;
   if ("IntersectionObserver" in window) {
     new IntersectionObserver((e) => { visible = e[0].isIntersecting; })
@@ -122,11 +123,17 @@ def _buttons(play="⏸ Пауза", reset="⟲ Заново"):
 
 _BROWNIAN = """
   let mol = [], big, trail = [], t0 = 0;
-  const R = P.R, rm = P.rm, M = P.M;
+  const rm = P.rm;
+  let R, M;
+  // Плотность вещества частицы постоянна, масса пропорциональна кубу радиуса.
+  el("radius").addEventListener("input", init);
+  el("N").addEventListener("input", init);
   function temp() { return +el("T").value; }
   function speed() { return P.v0 * Math.sqrt(temp() / 300); }
   function init() {
     t0 = 0; trail = [];
+    R = +el("radius").value;
+    M = P.M * (R / P.R) ** 3;
     big = { x: cv.width / 2, y: cv.height / 2, vx: 0, vy: 0 };
     mol = [];
     const n = +el("N").value;
@@ -197,11 +204,10 @@ _BROWNIAN = """
     ctx.strokeStyle = "#8c3b2a"; ctx.lineWidth = 2; ctx.stroke();
     el("T-v").textContent = temp() + " К";
     el("N-v").textContent = el("N").value;
+    el("radius-v").textContent = R;
     const v = Math.hypot(big.vx, big.vy);
-    out.textContent = "Молекул: " + mol.length
-      + "   ·   скорость молекул при этой температуре: в "
-      + (speed() / P.v0).toFixed(2) + " раза больше, чем при 300 К"
-      + "   ·   скорость броуновской частицы: " + v.toFixed(2) + " (усл. ед.)";
+    out.textContent = "Шаг " + t0 + ". Масса крупной частицы " + decimal(M, 1)
+      + " (за единицу принята масса молекулы). Скорость частицы " + decimal(v, 2) + " усл. ед.";
   }
 """
 
@@ -218,6 +224,7 @@ def brownian(n=90, temperature=300, big_radius=16, big_mass=60):
         '<div class="ps-row">'
         + _slider("T", "Температура:", 100, 900, temperature, 25, " К")
         + _slider("N", "Число молекул:", 20, 200, n, 10)
+        + _slider("radius", "Радиус частицы (усл. ед.):", min(8, big_radius), max(28, big_radius), big_radius)
         + _buttons()
         + "</div>"
     )
@@ -227,7 +234,8 @@ def brownian(n=90, temperature=300, big_radius=16, big_mass=60):
         {"R": big_radius, "rm": 3.0, "M": big_mass, "v0": 1.5},
         controls,
         hint="Красная линия соединяет положения броуновской частицы, отмеченные через "
-             "равные промежутки времени, как в опыте Перрена.",
+             "равные промежутки времени. При изменении радиуса масса частицы меняется "
+             "пропорционально её объёму. При изменении радиуса или числа молекул опыт начинается заново.",
     )
 
 
@@ -255,15 +263,15 @@ _DIFFUSION = """
     const w = el("wall");
     if (w) w.textContent = "Убрать перегородку";
   }
-  function walls(p) {
+  function walls(p, leftSide) {
     if (p.x < r) { p.x = r; p.vx = Math.abs(p.vx); }
     if (p.x > cv.width - r) { p.x = cv.width - r; p.vx = -Math.abs(p.vx); }
     if (p.y < r) { p.y = r; p.vy = Math.abs(p.vy); }
     if (p.y > BOX_H - r) { p.y = BOX_H - r; p.vy = -Math.abs(p.vy); }
     if (wall) {
       const mid = cv.width / 2;
-      if (p.x > mid - r && p.x < mid) { p.x = mid - r; p.vx = -Math.abs(p.vx); }
-      if (p.x < mid + r && p.x >= mid) { p.x = mid + r; p.vx = Math.abs(p.vx); }
+      if (leftSide && p.x > mid - r) { p.x = mid - r; p.vx = -Math.abs(p.vx); }
+      if (!leftSide && p.x < mid + r) { p.x = mid + r; p.vx = Math.abs(p.vx); }
     }
   }
   function collide(p, q) {
@@ -287,11 +295,13 @@ _DIFFUSION = """
       const v = Math.hypot(p.vx, p.vy) || 1;
       const k = 1 + 0.02 * (target / v - 1);
       p.vx *= k; p.vy *= k;
+      p.leftSide = p.x < cv.width / 2;
       p.x += p.vx; p.y += p.vy;
-      walls(p);
+      walls(p, p.leftSide);
     }
     for (let i = 0; i < all.length; i++)
       for (let j = i + 1; j < all.length; j++) collide(all[i], all[j]);
+    for (const p of all) walls(p, p.leftSide);
     if (frame % 3 === 0) {
       const mid = cv.width / 2;
       const left = a.filter((p) => p.x < mid).length / a.length;
@@ -336,16 +346,16 @@ _DIFFUSION = """
     el("T-v").textContent = el("T").value + " К";
     const mid = cv.width / 2;
     const left = a.filter((p) => p.x < mid).length / a.length;
-    const right = b.filter((p) => p.x > mid).length / b.length;
-    out.textContent = wall
-      ? "Перегородка на месте: газы разделены. Слева синих 100 %, справа красных 100 %."
-      : "Слева синих: " + (100 * left).toFixed(0) + " %"
-        + "   ·   справа красных: " + (100 * right).toFixed(0) + " %"
-        + "   ·   перемешивание идёт само собой и назад не поворачивает";
+    const right = b.filter((p) => p.x >= mid).length / b.length;
+    out.textContent = "Шаг " + frame + ". В левой половине " + (100 * left).toFixed(0)
+      + " % всех синих молекул, в правой " + (100 * right).toFixed(0)
+      + " % всех красных. " + (wall ? "Перегородка на месте." : "Перегородка убрана.");
   }
   const wbtn = el("wall");
   if (wbtn) wbtn.onclick = () => {
     wall = !wall;
+    if (wall) for (const p of a.concat(b)) walls(p, p.x < cv.width / 2);
+    draw();
     wbtn.textContent = wall ? "Убрать перегородку" : "Вернуть перегородку";
   };
 """
@@ -371,7 +381,7 @@ def diffusion(n=70, temperature=300):
         {"n": n, "r": 4.0, "v0": 1.4, "boxH": 250},
         controls,
         hint="Сравните время перемешивания частиц при двух температурах. Каждый раз "
-             "начинайте опыт с разделённых слоёв.",
+             "нажимайте «Заново». В каждой половине вначале по " + str(n) + " молекул.",
         height=340,
     )
 
@@ -382,10 +392,11 @@ _STATES = """
   // в модель не заложено: кристалл, жидкость и газ получаются сами.
   const SIG = P.sigma, EPS = P.eps, RC = 2.5 * SIG, RC2 = RC * RC;
   const DT = P.dt, SUB = P.sub, G = P.g, N = P.n;
-  let p = [], neigh = [];
+  let p = [], neigh = [], frame = 0;
+  const neighbor2 = 1.55 * SIG * SIG;
   function temp() { return +el("T").value / 100; }
   function init() {
-    p = [];
+    p = []; frame = 0;
     const step = 1.12 * SIG;                        // равновесное расстояние
     const cols = Math.floor(Math.sqrt(N * 1.6));
     const rows = Math.ceil(N / cols);
@@ -417,7 +428,7 @@ _STATES = """
         f = Math.max(-P.fmax, Math.min(P.fmax, f));  // страховка от «взрыва»
         p[i].fx -= f * dx; p[i].fy -= f * dy;
         p[j].fx += f * dx; p[j].fy += f * dy;
-        if (r2 < 1.55 * SIG * SIG) { neigh[i]++; neigh[j]++; }
+        if (r2 < neighbor2) { neigh[i]++; neigh[j]++; }
       }
     }
   }
@@ -429,15 +440,16 @@ _STATES = """
     if (q.y > cv.height - m) { q.y = cv.height - m; q.vy = -Math.abs(q.vy); }
   }
   function step() {
+    frame++;
     for (let s = 0; s < SUB; s++) {
       for (const q of p) {                       // скоростной алгоритм Верле
         q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
         q.x += q.vx * DT; q.y += q.vy * DT;
+        bounce(q);
       }
       forces();
       for (const q of p) {
         q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
-        bounce(q);
       }
     }
     // термостат: подгоняем среднюю кинетическую энергию под заданную температуру
@@ -447,36 +459,27 @@ _STATES = """
     const k = Math.sqrt(1 + 0.06 * (want / Math.max(cur, 1e-6) - 1));
     for (const q of p) { q.vx *= k; q.vy *= k; }
   }
-  function state() {
-    const avg = neigh.reduce((s, v) => s + v, 0) / neigh.length;
-    if (avg > 4.4) return ["твёрдое (кристалл)", "#2f6690"];
-    if (avg > 2.2) return ["жидкое", "#3a8fb7"];
-    return ["газообразное", "#d1495b"];
-  }
   function draw() {
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.fillStyle = "#fbfcfd"; ctx.fillRect(0, 0, cv.width, cv.height);
-    const [name, color] = state();
+    const color = "#2f6690";
     // связи между близкими молекулами — видно решётку
     ctx.strokeStyle = "rgba(90, 105, 120, 0.28)"; ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 0; i < p.length; i++)
       for (let j = i + 1; j < p.length; j++) {
         const dx = p[j].x - p[i].x, dy = p[j].y - p[i].y;
-        if (dx * dx + dy * dy < 1.45 * SIG * SIG) {
+        if (dx * dx + dy * dy < neighbor2) {
           ctx.moveTo(p[i].x, p[i].y); ctx.lineTo(p[j].x, p[j].y);
         }
       }
     ctx.stroke();
     ctx.fillStyle = color;
     for (const q of p) { ctx.beginPath(); ctx.arc(q.x, q.y, SIG * 0.42, 0, 7); ctx.fill(); }
-    ctx.fillStyle = color; ctx.font = "600 14px system-ui";
-    ctx.fillText("состояние: " + name, 12, 22);
     el("T-v").textContent = el("T").value;
     const avg = neigh.reduce((s, v) => s + v, 0) / neigh.length;
-    out.textContent = "Условная температура: " + el("T").value
-      + "   ·   в среднем соседей у молекулы: " + avg.toFixed(1)
-      + "   ·   чем сильнее движение, тем меньше молекул удерживается рядом";
+    out.textContent = "Шаг " + frame + ". Среднее число ближайших соседей у частицы "
+      + decimal(avg, 2) + ". Отрезками соединены соседние частицы.";
   }
 """
 
@@ -502,99 +505,78 @@ def states(n=120, temperature=15):
          "g": 0.03, "fmax": 6.0},
         controls,
         hint="Медленно переместите ползунок от 2 до 120 и обратно. При каких показаниях "
-             "исчезает кристаллическая решётка? Когда при охлаждении она возникает снова?",
+             "исчезает кристаллическая решётка? Успеет ли она восстановиться при охлаждении?",
         height=330,
     )
 
 
 _PAIR = """
   const W = cv.width, H = cv.height;
-  const R0 = P.r0;                       // равновесное расстояние, пиксели
-  let phase = 0;
-  function dist() { return +el("r").value; }
-  function force(r) {                    // Леннард-Джонс, нормирован на максимум
-    const s = R0 / 1.122, x = s / r, x6 = Math.pow(x, 6);
-    return 24 * (2 * x6 * x6 - x6) / r * P.fscale;
+  const R0 = P.r0;
+  // Для потенциала Леннарда — Джонса в единицах ε и r₀
+  // U = (r₀/r)¹² − 2(r₀/r)⁶, F = −dU/dr.
+  function force(r) {
+    const x6 = (R0 / r) ** 6;
+    return 12 * (R0 / r) * x6 * (x6 - 1);
   }
   function energy(r) {
-    const s = R0 / 1.122, x = s / r, x6 = Math.pow(x, 6);
-    return 4 * (x6 * x6 - x6) * P.escale;
+    const x6 = (R0 / r) ** 6;
+    return x6 * (x6 - 2);
   }
-  function init() { phase = 0; }
-  function step() { phase += 0.08; }
+  const attraction = -force(R0 * (13 / 7) ** (1 / 6));
+  function init() {}
+  function step() {}
   function draw() {
-    ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = "#fbfcfd"; ctx.fillRect(0, 0, W, H);
-    const r = dist();
-    const cx = W * 0.27, cy = 78;
-    const wob = 1.5 * Math.sin(phase);
-    // две молекулы
-    const x1 = cx - r / 2 - wob, x2 = cx + r / 2 + wob;
-    ctx.strokeStyle = "#c9ced6"; ctx.setLineDash([3, 4]);
-    ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke();
-    ctx.setLineDash([]);
-    for (const [x, col] of [[x1, "#2f6690"], [x2, "#3a8fb7"]]) {
-      ctx.beginPath(); ctx.arc(x, cy, P.rad, 0, 7);
-      ctx.fillStyle = col; ctx.fill();
+    const r = R0 * Math.round(100 * +el("r").value / R0) / 100, f = force(r);
+    const cx = W * 0.21, cy = H * 0.54;
+    const gap = 90 * r / R0;
+    ctx.strokeStyle = "#c9ced6"; ctx.setLineDash([3,4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx - gap / 2, cy); ctx.lineTo(cx + gap / 2, cy);
+    ctx.stroke(); ctx.setLineDash([]);
+    for (const side of [-1,1]) {
+      const x = cx + side * gap / 2;
+      ctx.fillStyle = side < 0 ? "#2f6690" : "#3a8fb7";
+      ctx.beginPath(); ctx.arc(x, cy, 15, 0, 2*Math.PI); ctx.fill();
+      if (f === 0) continue;
+      const d = side * Math.sign(f);
+      const length = 11 + 16 * Math.min(Math.abs(f) / attraction, 2);
+      const start = x + d * 15, tip = start + d * length;
+      ctx.strokeStyle = ctx.fillStyle = f > 0 ? "#bf3e40" : "#00765f";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(start, cy); ctx.lineTo(tip, cy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tip, cy);
+      ctx.lineTo(tip - d * 8, cy - 5); ctx.lineTo(tip - d * 8, cy + 5);
+      ctx.closePath(); ctx.fill();
     }
-    // стрелки сил, действующих на молекулы
-    const f = force(r);
-    const len = Math.max(-60, Math.min(60, f * 240));
-    ctx.strokeStyle = f > 0 ? "#d1495b" : "#2a9d5c";
-    ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2.5;
-    for (const [x, sgn] of [[x1, -1], [x2, 1]]) {
-      const tip = x + sgn * len;
-      ctx.beginPath(); ctx.moveTo(x, cy); ctx.lineTo(tip, cy); ctx.stroke();
-      const d = Math.sign(len) * sgn;
-      ctx.beginPath();
-      ctx.moveTo(tip, cy); ctx.lineTo(tip - d * 8, cy - 5);
-      ctx.lineTo(tip - d * 8, cy + 5); ctx.closePath(); ctx.fill();
-    }
-    ctx.font = "13px system-ui"; ctx.fillStyle = "#333";
-    const label = Math.abs(f) < 0.004 ? "силы уравновешены"
-                : (f > 0 ? "преобладает отталкивание" : "преобладает притяжение");
-    ctx.fillText(label, 12, 22);
-    ctx.fillText("r = " + (r / R0).toFixed(2) + " r₀", 12, 42);
-    // график силы
-    const gx = W * 0.52, gy = 30, gw = W - gx - 24, gh = H - 62;
-    ctx.strokeStyle = "#c9ced6"; ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy + gh / 2); ctx.lineTo(gx + gw, gy + gh / 2);
+    const label = r === R0 ? "Сила равна нулю" : r < R0 ? "Отталкивание" : "Притяжение";
+    ctx.font = "600 15px system-ui"; ctx.fillStyle = "#243445";
+    ctx.fillText(label, 12, 24);
+    el("r-v").textContent = decimal(r / R0, 2) + " r₀";
+    ctx.font = "13px system-ui"; ctx.fillText("r = " + el("r-v").textContent, 12, 45);
+    const gx = W * 0.44, gy = 20, gw = W - gx - 20, gh = H - 50;
+    const lo = +el("r").min, hi = +el("r").max;
+    const X = rr => gx + gw * (rr - lo) / (hi - lo);
+    const Y = ff => gy + gh * (2 - ff / attraction) / 3.2;
+    ctx.strokeStyle = "#a9b5bf"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(gx, Y(0)); ctx.lineTo(gx + gw, Y(0));
     ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + gh); ctx.stroke();
-    ctx.fillStyle = "#5b6570"; ctx.font = "11px system-ui";
-    ctx.fillText("F", gx + 4, gy + 9);
-    ctx.fillText("r", gx + gw - 8, gy + gh / 2 + 14);
-    ctx.fillText("отталкивание", gx + 6, gy + 22);
-    ctx.fillText("притяжение", gx + 6, gy + gh - 6);
-    const rmin = 0.85 * R0, rmax = 3.0 * R0;
+    ctx.fillStyle = "#536472"; ctx.font = "12px system-ui";
+    ctx.fillText("F", gx - 14, gy + 6); ctx.fillText("r", gx + gw + 6, Y(0) + 4);
+    ctx.fillText("отталкивание", gx + gw / 2, gy + 20);
+    ctx.fillText("притяжение", gx + gw / 2, gy + gh - 6);
+    ctx.setLineDash([3,3]); ctx.beginPath();
+    ctx.moveTo(X(R0), gy); ctx.lineTo(X(R0), gy + gh); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillText("r₀", X(R0) - 5, gy + gh + 15);
     ctx.strokeStyle = "#2f6690"; ctx.lineWidth = 2; ctx.beginPath();
-    for (let i = 0; i <= 200; i++) {
-      const rr = rmin + (rmax - rmin) * i / 200;
-      const val = Math.max(-1, Math.min(1, force(rr) * 34));
-      const X = gx + gw * (rr - rmin) / (rmax - rmin);
-      const Y = gy + gh / 2 - val * gh * 0.45;
-      i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y);
+    for (let i=0; i<=500; i++) {
+      const rr = lo + (hi - lo) * i / 500;
+      if (Y(force(rr)) >= gy) ctx.lineTo(X(rr), Y(force(rr)));
     }
-    ctx.stroke();
-    // текущая точка на графике
-    const X = gx + gw * (r - rmin) / (rmax - rmin);
-    const val = Math.max(-1, Math.min(1, f * 34));
-    const Y = gy + gh / 2 - val * gh * 0.45;
-    ctx.beginPath(); ctx.arc(X, Y, 5, 0, 7);
-    ctx.fillStyle = "#e07a5f"; ctx.fill();
-    ctx.strokeStyle = "#e07a5f"; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(X, gy + gh / 2); ctx.lineTo(X, Y); ctx.stroke();
-    ctx.setLineDash([]);
-    // отметка равновесного расстояния
-    const Xe = gx + gw * (R0 - rmin) / (rmax - rmin);
-    ctx.strokeStyle = "#5b6570"; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(Xe, gy); ctx.lineTo(Xe, gy + gh); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#5b6570"; ctx.fillText("r₀", Xe - 5, gy + gh + 12);
-    el("r-v").textContent = (r / R0).toFixed(2) + " r₀";
-    out.textContent = "Потенциальная энергия взаимодействия: "
-      + energy(r).toFixed(2) + " (усл. ед.)   ·   на расстоянии r₀ сила равна нулю — "
-      + "это положение равновесия, около которого молекулы и колеблются";
+    ctx.stroke(); ctx.fillStyle = "#ce5a34";
+    ctx.beginPath(); ctx.arc(X(r), Y(f), 4.5, 0, 2*Math.PI); ctx.fill();
+    out.textContent = label + ". Сила в условных единицах " + decimal(f, 3)
+      + ". Потенциальная энергия взаимодействия " + decimal(energy(r), 3) + " усл. ед.";
   }
 """
 
@@ -607,16 +589,16 @@ def molecule_pair(r0=70):
     """
     controls = (
         '<div class="ps-row">'
-        + _slider("r", "Расстояние между молекулами:", 60, 210, 78, 1)
+        + _slider("r", "Расстояние между молекулами:", r0 * 0.96, 3 * r0, r0 * 1.11, r0 / 100)
         + "</div>"
     )
     return _build(
         "Взаимодействие двух молекул",
         _PAIR,
-        {"r0": r0, "rad": 17, "fscale": 0.02, "escale": 1.0},
+        {"r0": r0},
         controls,
-        hint="Уменьшите расстояние между молекулами до значения меньше r₀, затем увеличьте "
-             "его. При каком расстоянии меняется направление силы?",
+        hint="Стрелки показывают направление сил. На графике силе отталкивания соответствует "
+             "положительное значение, силе притяжения отрицательное. При каком расстоянии сила равна нулю?",
         height=200,
     )
 
@@ -624,7 +606,10 @@ def molecule_pair(r0=70):
 _LADDER = """
   const W = cv.width, H = cv.height, OBJ = P.objects;
   const LO = P.lo, HI = P.hi;
-  function pos() { return +el("k").value / 10; }     // показатель степени
+  function power(e) {
+    return "10" + Array.from(String(e), ch => ch === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(ch)]).join("");
+  }
+  function pos() { return +el("k").value; }     // показатель степени
   function init() {}
   function step() {}
   function nearest(e) {
@@ -640,22 +625,19 @@ _LADDER = """
     ctx.strokeStyle = "#5b6570"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(40, y); ctx.lineTo(W - 40, y); ctx.stroke();
     ctx.font = "10px system-ui"; ctx.textAlign = "center";
-    for (let k = LO; k <= HI; k += 2) {
+    for (let k = LO; k <= HI; k++) {
       const X = xOf(k);
       ctx.strokeStyle = "#c9ced6"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(X, y - 5); ctx.lineTo(X, y + 5); ctx.stroke();
       ctx.fillStyle = "#5b6570";
-      ctx.fillText("10" + String(k).replace(/-/g, "⁻")
-        .replace(/0/g, "⁰").replace(/1/g, "¹").replace(/2/g, "²")
-        .replace(/3/g, "³").replace(/4/g, "⁴").replace(/5/g, "⁵")
-        .replace(/6/g, "⁶").replace(/7/g, "⁷").replace(/8/g, "⁸")
-        .replace(/9/g, "⁹"), X, y + 20);
+      if (k % 5 !== 0) continue;
+      ctx.fillText(power(k), X, y + 20);
     }
     ctx.fillStyle = "#5b6570"; ctx.fillText("метры", W - 20, y + 20);
     for (const o of OBJ) {
       const X = xOf(o.e);
       ctx.beginPath(); ctx.arc(X, y, 3.5, 0, 7);
-      ctx.fillStyle = Math.abs(o.e - e) < 0.6 ? "#e07a5f" : "#9aa4b0"; ctx.fill();
+      ctx.fillStyle = o === nearest(e) ? "#e07a5f" : "#9aa4b0"; ctx.fill();
     }
     const X = xOf(e);
     ctx.strokeStyle = "#e07a5f"; ctx.lineWidth = 2;
@@ -667,96 +649,82 @@ _LADDER = """
     ctx.font = "13px system-ui"; ctx.fillStyle = "#444";
     ctx.fillText(o.size, 42, 56);
     ctx.fillText(o.note, 42, 78);
-    // во сколько раз больше атома
-    const times = Math.pow(10, o.e + 10);
-    let cmp;
-    if (o.e < -10) cmp = "меньше атома в " + (1 / times).toExponential(0)
-      .replace("e+", " · 10^") + " раз";
-    else cmp = "больше атома примерно в 10" + ("" + Math.round(o.e + 10))
-      .replace(/-/g, "⁻").replace(/0/g, "⁰").replace(/1/g, "¹")
-      .replace(/2/g, "²").replace(/3/g, "³").replace(/4/g, "⁴")
-      .replace(/5/g, "⁵").replace(/6/g, "⁶").replace(/7/g, "⁷")
-      .replace(/8/g, "⁸").replace(/9/g, "⁹") + " раз";
-    ctx.fillStyle = "#8a5a44"; ctx.fillText(cmp, 42, 100);
-    el("k-v").textContent = "10^" + e.toFixed(1) + " м";
-    out.textContent = "Атом (10⁻¹⁰ м) стоит ровно посередине между размером "
-      + "атомного ядра и размером человека — и настолько же человек мал "
-      + "по сравнению с расстоянием до ближайших звёзд.";
+    el("k-v").textContent = power(e) + " м";
+    out.textContent = "От 10⁻¹⁵ до 10⁻¹⁰ м пять делений, от 10⁻¹⁰ до 1 м ещё десять. "
+      + "Во сколько раз изменился масштаб на каждом участке?";
   }
 """
 
 
 def scale_ladder():
-    """Шкала размеров от атомного ядра до наблюдаемой Вселенной.
-
-    Помогает почувствовать, насколько мал атом: расстояние по порядкам
-    величины от ядра до атома примерно такое же, как от атома до песчинки.
-    """
+    """Шкала размеров от атомного ядра до наблюдаемой Вселенной."""
     objects = [
         {"e": -15, "name": "Атомное ядро", "size": "≈ 10⁻¹⁵ м = 1 фм",
          "note": "в 100 000 раз меньше самого атома"},
         {"e": -10, "name": "Атом", "size": "≈ 10⁻¹⁰ м = 0,1 нм",
          "note": "размер, о котором говорит § 1 учебника"},
-        {"e": -9, "name": "Молекула воды", "size": "≈ 3 · 10⁻¹⁰ м",
-         "note": "чуть больше атома: три атома вместе"},
-        {"e": -8, "name": "Молекула ДНК (толщина)", "size": "≈ 2 · 10⁻⁹ м",
-         "note": "сложные молекулы бывают гораздо крупнее простых"},
+        {"e": -8.7, "name": "Молекула ДНК", "size": "Диаметр двойной спирали ≈ 2 · 10⁻⁹ м",
+         "note": "Для сравнения, размер молекулы воды около 3 · 10⁻¹⁰ м."},
         {"e": -7, "name": "Вирус", "size": "≈ 10⁻⁷ м",
          "note": "состоит уже из миллионов атомов"},
         {"e": -5, "name": "Клетка крови", "size": "≈ 10⁻⁵ м",
          "note": "видна в школьный микроскоп"},
         {"e": -4, "name": "Толщина волоса", "size": "≈ 10⁻⁴ м = 0,1 мм",
          "note": "предел того, что различает глаз"},
-        {"e": -3, "name": "Пылинка, капля тумана", "size": "≈ 10⁻³ м",
-         "note": "в такой пылинке уже 10¹⁶ молекул"},
-        {"e": 0, "name": "Человек", "size": "≈ 1,7 м",
-         "note": "в человеке около 10²⁷ атомов"},
-        {"e": 4, "name": "Гора Эверест", "size": "≈ 9 · 10³ м", "note": "8848 м над уровнем моря"},
-        {"e": 7, "name": "Земля", "size": "≈ 1,3 · 10⁷ м", "note": "диаметр планеты"},
-        {"e": 9, "name": "Солнце", "size": "≈ 1,4 · 10⁹ м", "note": "в 109 раз шире Земли"},
-        {"e": 11, "name": "Орбита Земли", "size": "≈ 3 · 10¹¹ м",
+        {"e": -3, "name": "Капля дождя", "size": "Диаметр 1 мм = 10⁻³ м",
+         "note": "В такой капле около 2 · 10¹⁹ молекул воды."},
+        {"e": 0.23, "name": "Человек", "size": "≈ 1,7 м",
+         "note": "в теле человека порядка 10²⁸ атомов"},
+        {"e": 3.95, "name": "Гора Эверест", "size": "≈ 9 · 10³ м", "note": "8848 м над уровнем моря"},
+        {"e": 7.11, "name": "Земля", "size": "≈ 1,3 · 10⁷ м", "note": "диаметр планеты"},
+        {"e": 9.15, "name": "Солнце", "size": "≈ 1,4 · 10⁹ м", "note": "в 109 раз шире Земли"},
+        {"e": 11.48, "name": "Орбита Земли", "size": "≈ 3 · 10¹¹ м",
          "note": "1 астрономическая единица ≈ 1,5 · 10¹¹ м"},
-        {"e": 13, "name": "Орбита Нептуна", "size": "≈ 9 · 10¹² м", "note": "край планетной системы"},
-        {"e": 16, "name": "До ближайшей звезды", "size": "≈ 4 · 10¹⁶ м",
+        {"e": 12.95, "name": "Орбита Нептуна", "size": "≈ 9 · 10¹² м", "note": "край планетной системы"},
+        {"e": 16.6, "name": "До ближайшей к Солнцу звезды", "size": "≈ 4 · 10¹⁶ м",
          "note": "Проксима Центавра, 4,2 светового года"},
         {"e": 21, "name": "Наша Галактика", "size": "≈ 10²¹ м",
          "note": "Млечный Путь, около 100 000 световых лет"},
-        {"e": 26, "name": "Наблюдаемая Вселенная", "size": "≈ 8,8 · 10²⁶ м",
+        {"e": 26.94, "name": "Наблюдаемая Вселенная", "size": "≈ 8,8 · 10²⁶ м",
          "note": "самый большой известный масштаб"},
     ]
     controls = (
         '<div class="ps-row">'
-        + _slider("k", "Размер:", -150, 260, -100, 1)
+        + _slider("k", "Масштаб:", -15, 27, -10, 1)
         + "</div>"
     )
     return _build(
         "Шкала размеров: от атомного ядра до Вселенной",
         _LADDER,
-        {"objects": objects, "lo": -15, "hi": 26},
+        {"objects": objects, "lo": -15, "hi": 27},
         controls,
-        hint="Одно деление шкалы соответствует увеличению размера в 10 раз. От атома до "
-             "человека десять делений, от человека до Солнца ещё девять.",
+        hint="Каждый шаг вправо увеличивает размер в 10 раз. Подписано каждое пятое деление. "
+             "Над шкалой указан размер ближайшего к метке объекта.",
         height=180,
     )
 
 
 _CRYSTAL = """
-  // Расплав охлаждается с той скоростью, которую вы задали. Медленное охлаждение
-  // даёт кристалл, быстрое — аморфное тело (стекло). Больше ничего не меняется.
   const SIG = P.sigma, EPS = P.eps, RC = 2.5 * SIG, RC2 = RC * RC;
   const DT = P.dt, SUB = P.sub, N = P.n;
+  const neighbor2 = 1.5 * SIG * SIG;
   let p = [], neigh = [], T = P.tHot, cooling = false, steps = 0;
   function init() {
     p = []; T = P.tHot; cooling = false; steps = 0;
+    // Сначала даём частицам перемешаться при высокой температуре.
+    const spacing = 1.2 * SIG, cols = Math.ceil(Math.sqrt(2 * N));
     for (let i = 0; i < N; i++) {
-      p.push({ x: 20 + Math.random() * (cv.width - 40),
-               y: 20 + Math.random() * (cv.height - 40),
-               vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.5) * 4,
+      p.push({ x: cv.width / 2 + spacing * (i % cols - cols / 2) + Math.random(),
+               y: cv.height - 10 - spacing * Math.floor(i / cols),
+               vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2,
                fx: 0, fy: 0 });
     }
     neigh = new Array(N).fill(0);
     forces();
+    for (let i = 0; i < 180; i++) step();
+    steps = 0;
     const b = el("cool");
+    if (b) b.disabled = false;
     if (b) b.textContent = "Охладить расплав";
   }
   function forces() {
@@ -772,7 +740,7 @@ _CRYSTAL = """
         f = Math.max(-P.fmax, Math.min(P.fmax, f));
         p[i].fx -= f * dx; p[i].fy -= f * dy;
         p[j].fx += f * dx; p[j].fy += f * dy;
-        if (r2 < 1.5 * SIG * SIG) { neigh[i]++; neigh[j]++; }
+        if (r2 < neighbor2) { neigh[i]++; neigh[j]++; }
       }
   }
   function wall(q) {
@@ -788,16 +756,20 @@ _CRYSTAL = """
       for (const q of p) {
         q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
         q.x += q.vx * DT; q.y += q.vy * DT;
+        wall(q);
       }
       forces();
       for (const q of p) {
         q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
-        wall(q);
       }
     }
     if (cooling && T > P.tCold) {
       T -= +el("rate").value * 2e-4;      // скорость охлаждения задаёт ползунок
-      if (T < P.tCold) T = P.tCold;
+      if (T <= P.tCold) {
+        T = P.tCold;
+        cbtn.textContent = "Охлаждение закончено";
+        cbtn.disabled = true;
+      }
     }
     let ke = 0;
     for (const q of p) ke += 0.5 * (q.vx * q.vx + q.vy * q.vy);
@@ -806,10 +778,8 @@ _CRYSTAL = """
     for (const q of p) { q.vx *= k; q.vy *= k; }
   }
   function order() {
-    // доля частиц, у которых ровно 6 соседей — в плоскости это признак
-    // правильной треугольной упаковки, то есть кристалла
     let good = 0;
-    for (const n of neigh) if (n >= 5 && n <= 7) good++;
+    for (const n of neigh) if (n === 6) good++;
     return good / neigh.length;
   }
   function draw() {
@@ -821,27 +791,20 @@ _CRYSTAL = """
     for (let i = 0; i < p.length; i++)
       for (let j = i + 1; j < p.length; j++) {
         const dx = p[j].x - p[i].x, dy = p[j].y - p[i].y;
-        if (dx * dx + dy * dy < 1.4 * SIG * SIG) {
+        if (dx * dx + dy * dy < neighbor2) {
           ctx.moveTo(p[i].x, p[i].y); ctx.lineTo(p[j].x, p[j].y);
         }
       }
     ctx.stroke();
     for (let i = 0; i < p.length; i++) {
-      // частицы с правильным окружением — синие, с нарушенным — оранжевые
-      const ok = neigh[i] >= 5 && neigh[i] <= 7;
+      const ok = neigh[i] === 6;
       ctx.beginPath(); ctx.arc(p[i].x, p[i].y, SIG * 0.4, 0, 7);
       ctx.fillStyle = ok ? "#2f6690" : "#e07a5f"; ctx.fill();
     }
-    let name, color;
-    if (T > P.tMelt) { name = "расплав (жидкость)"; color = "#d1495b"; }
-    else if (ord > P.ordCrystal) { name = "кристалл — порядок дальний"; color = "#2f6690"; }
-    else { name = "аморфное тело (стекло) — порядок только ближний"; color = "#e07a5f"; }
-    ctx.fillStyle = color; ctx.font = "600 14px system-ui";
-    ctx.fillText(name, 12, 22);
-    el("rate-v").textContent = (+el("rate").value / 10).toFixed(1);
-    out.textContent = "Температура: " + (T * 100).toFixed(0)
-      + "   ·   доля частиц с правильным окружением: " + (100 * ord).toFixed(0) + " %"
-      + (cooling ? "   ·   идёт охлаждение" : "   ·   нажмите «Охладить расплав»");
+    el("rate-v").textContent = el("rate").value;
+    out.textContent = "Шаг " + steps + ". Заданная температура " + decimal(T * 100, 1)
+      + " усл. ед.   ·   Шесть соседей у " + (100 * ord).toFixed(0) + " % частиц. "
+      + (T <= P.tCold ? "Охлаждение закончено." : cooling ? "Идёт охлаждение." : "Нажмите «Охладить расплав».");
   }
   const cbtn = el("cool");
   if (cbtn) cbtn.onclick = () => {
@@ -852,12 +815,7 @@ _CRYSTAL = """
 
 
 def crystallization(n=220, rate=6):
-    """Кристалл или стекло — зависит от того, как быстро охлаждать расплав.
-
-    Модель начинается с горячей жидкости. Медленное охлаждение даёт молекулам
-    время занять места в решётке, и вырастает кристалл. При быстром охлаждении
-    молекулы застывают там, где их застигло, — получается аморфное тело.
-    """
+    """Расположение частиц при охлаждении расплава."""
     controls = (
         '<div class="ps-row">'
         + '<button data-name="cool">Охладить расплав</button>'
@@ -866,14 +824,14 @@ def crystallization(n=220, rate=6):
         + "</div>"
     )
     return _build(
-        "От расплава к кристаллу или к стеклу",
+        "Как меняется расположение частиц при охлаждении расплава",
         _CRYSTAL,
         {"n": n, "sigma": 13.0, "eps": 1.0, "dt": 0.05, "sub": 3, "fmax": 6.0,
-         "g": 0.08, "tHot": 0.4, "tCold": 0.02, "tMelt": 0.25, "ordCrystal": 0.35},
+         "g": 0.08, "tHot": 0.4, "tCold": 0.02},
         controls,
         hint="Охладите расплав медленно, затем нажмите «Заново» и повторите опыт при "
-             "быстром охлаждении. Синим отмечены частицы в узлах решётки, оранжевым — "
-             "участки с нарушенным порядком.",
+             "быстром охлаждении. Синим отмечены частицы с шестью соседями. "
+             "Можно ли по числу соседей одной частицы судить о порядке во всём теле?",
         height=330,
     )
 
@@ -884,10 +842,10 @@ _WETTING = """
   // Из соотношения этих двух притяжений и получается смачивание или несмачивание.
   const SIG = P.sigma, EPS = P.eps, RC = 2.5 * SIG, RC2 = RC * RC;
   const DT = P.dt, SUB = P.sub, N = P.n, FLOOR = cv.height - 26;
-  let p = [];
+  let p = [], frame = 0;
   function wallPull() { return +el("w").value / 20; }
   function init() {
-    p = [];
+    p = []; frame = 0;
     const cols = Math.ceil(Math.sqrt(N)), step = 1.1 * SIG;
     const x0 = cv.width / 2 - cols * step / 2;
     for (let i = 0; i < N; i++) {
@@ -917,6 +875,7 @@ _WETTING = """
       }
   }
   function step() {
+    frame++;
     for (let s = 0; s < SUB; s++) {
       for (const q of p) {
         q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
@@ -950,17 +909,10 @@ _WETTING = """
     ctx.fillStyle = "#3a8fb7";
     for (const q of p) { ctx.beginPath(); ctx.arc(q.x, q.y, SIG * 0.42, 0, 7); ctx.fill(); }
     const s = shape();
-    const smachivaet = s.otnoshenie < P.porog;
-    ctx.fillStyle = smachivaet ? "#2a9d5c" : "#d1495b";
-    ctx.font = "600 14px system-ui";
-    ctx.fillText(smachivaet ? "жидкость смачивает поверхность — растекается"
-                            : "жидкость не смачивает — собирается в каплю", 12, 22);
-    el("w-v").textContent = wallPull().toFixed(1);
-    out.textContent = "Ширина капли: " + s.shirina.toFixed(0)
-      + "   ·   высота: " + s.vysota.toFixed(0)
-      + "   ·   отношение высоты к ширине: " + s.otnoshenie.toFixed(2)
-      + (smachivaet ? "   ·   притяжение к поверхности пересиливает"
-                    : "   ·   молекулы сильнее держатся друг за друга");
+    el("w-v").textContent = decimal(wallPull(), 2);
+    out.textContent = "Шаг " + frame + ". Ширина капли " + s.shirina.toFixed(0)
+      + " усл. ед., высота " + s.vysota.toFixed(0)
+      + " усл. ед. Отношение высоты к ширине " + decimal(s.otnoshenie, 2) + ".";
   }
 """
 
@@ -982,81 +934,57 @@ def wetting(n=90, wall_pull=4):
         "Смачивание: капля на поверхности",
         _WETTING,
         {"n": n, "sigma": 12.0, "eps": 1.0, "dt": 0.05, "sub": 6, "fmax": 6.0,
-         "g": 0.02, "temp": 0.12, "porog": 0.45},
+         "g": 0.02, "temp": 0.12},
         controls,
-        hint="Слева вода слабо смачивает поверхность, как на восковой пластинке. Справа "
-             "капля растекается, как на чистом стекле. Сравните форму капли в этих двух "
-             "случаях.",
+        hint="Передвиньте ползунок в крайнее левое положение и нажмите «Заново». "
+             "Повторите опыт при наибольшем притяжении к поверхности. Сравните высоту "
+             "и ширину капли через одинаковое число шагов.",
         height=300,
     )
 
 
 _CAPILLARY = """
-  // Подъём смачивающей жидкости в трубках разного радиуса.
-  // Высота считается по формуле h = 2σ cos θ / (ρ g r): чем тоньше трубка,
-  // тем выше поднимается жидкость.
-  const RHO = P.rho, G = P.g, SIGMA = P.sigma;
-  let t = 0;
-  const tubes = P.tubes;               // радиусы трубок в миллиметрах
-  function theta() { return +el("th").value; }     // краевой угол, градусы
+  const tubes = P.tubes;
+  function theta() { return +el("th").value; }
+  function cosine() { return theta() === 90 ? 0 : Math.cos(theta() * Math.PI / 180); }
   function height(rmm) {
-    const r = rmm / 1000;
-    return 2 * SIGMA * Math.cos(theta() * Math.PI / 180) / (RHO * G * r);  // м
+    return 2 * P.sigma * cosine() / (P.rho * P.g * (rmm / 1000));
   }
-  function init() { t = 0; }
-  function step() { t += 0.02; }
+  function init() {}
+  function step() {}
   function draw() {
-    ctx.clearRect(0, 0, cv.width, cv.height);
+    const base = 182, bottom = 305;
     ctx.fillStyle = "#fbfcfd"; ctx.fillRect(0, 0, cv.width, cv.height);
-    const base = cv.height - 60, mash = P.mash;   // пикселей на метр подъёма
-    // сосуд с жидкостью
-    ctx.fillStyle = "rgba(58, 143, 183, 0.35)";
-    ctx.fillRect(0, base, cv.width, 60);
-    ctx.strokeStyle = "#5b6570"; ctx.lineWidth = 1.5;
+    ctx.fillStyle = "#b7d9e8"; ctx.fillRect(0, base, cv.width, cv.height - base);
+    ctx.strokeStyle = "#5b6570"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, base); ctx.lineTo(cv.width, base); ctx.stroke();
-    const smachivaet = theta() < 90;
+    ctx.textAlign = "center";
     tubes.forEach((rmm, i) => {
-      const x = 90 + i * ((cv.width - 150) / (tubes.length - 1));
-      const w = Math.max(7, rmm * P.pxmm);          // ширина трубки на рисунке
-      let h = height(rmm) * mash;
-      h = Math.max(-base + 30, Math.min(base - 30, h));
-      // стенки трубки
+      const x = (i + 0.5) * cv.width / tubes.length;
+      const w = Math.max(7, rmm * P.pxmm);
+      const left = x - w / 2, right = x + w / 2;
+      const h = height(rmm), top = base - h * P.mash;
+      // Отсчёт ведём по середине мениска. Ширина трубок для наглядности увеличена.
+      const bend = w * 0.25 * cosine();
+      ctx.fillStyle = "#fbfcfd"; ctx.fillRect(left, 26, w, bottom - 26);
+      ctx.beginPath(); ctx.moveTo(left, top - bend);
+      ctx.quadraticCurveTo(x, top + bend, right, top - bend);
+      ctx.strokeStyle = "#2f6690"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.lineTo(right, bottom); ctx.lineTo(left, bottom); ctx.closePath();
+      ctx.fillStyle = "#83bed9"; ctx.fill();
       ctx.strokeStyle = "#5b6570"; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x - w / 2, 24); ctx.lineTo(x - w / 2, base + 45);
-      ctx.moveTo(x + w / 2, 24); ctx.lineTo(x + w / 2, base + 45);
-      ctx.stroke();
-      // столбик жидкости
-      ctx.fillStyle = "rgba(58, 143, 183, 0.75)";
-      const top = base - h;
-      ctx.fillRect(x - w / 2 + 1, Math.min(top, base), w - 2, Math.abs(h) + (h > 0 ? 0 : 0));
-      // мениск: вогнутый при смачивании, выпуклый при несмачивании
-      ctx.beginPath();
-      ctx.moveTo(x - w / 2 + 1, top);
-      ctx.quadraticCurveTo(x, top + (smachivaet ? w * 0.5 : -w * 0.5), x + w / 2 - 1, top);
-      ctx.lineTo(x + w / 2 - 1, top + 4); ctx.lineTo(x - w / 2 + 1, top + 4);
-      ctx.closePath();
-      ctx.fillStyle = smachivaet ? "#fbfcfd" : "rgba(58, 143, 183, 0.75)";
-      ctx.fill();
-      // подписи
-      ctx.fillStyle = "#5b6570"; ctx.font = "11px system-ui"; ctx.textAlign = "center";
-      ctx.fillText("r = " + rmm + " мм", x, base + 58);
+      ctx.beginPath(); ctx.moveTo(left, 26); ctx.lineTo(left, bottom);
+      ctx.moveTo(right, 26); ctx.lineTo(right, bottom); ctx.stroke();
       ctx.fillStyle = "#2f6690"; ctx.font = "600 12px system-ui";
-      const hmm = height(rmm) * 1000;
-      ctx.fillText((hmm >= 0 ? "+" : "") + hmm.toFixed(0) + " мм", x, Math.min(top, base) - 8);
+      ctx.fillText((h > 0 ? "+" : "") + decimal(h * 1000, 1) + " мм", x, 17);
+      ctx.fillStyle = "#26374b"; ctx.font = "12px system-ui";
+      ctx.fillText("r = " + String(rmm).replace(".", ",") + " мм", x, 324);
     });
     ctx.textAlign = "left";
-    ctx.fillStyle = smachivaet ? "#2a9d5c" : "#d1495b";
-    ctx.font = "600 14px system-ui";
-    ctx.fillText(smachivaet ? "жидкость смачивает стенки — поднимается"
-                            : "жидкость не смачивает — опускается", 12, 18);
     el("th-v").textContent = theta() + "°";
-    const h1 = height(tubes[0]) * 1000, h2 = height(tubes[tubes.length - 1]) * 1000;
-    out.textContent = "Высота подъёма обратно пропорциональна радиусу: "
-      + "в трубке " + tubes[0] + " мм — " + h1.toFixed(0) + " мм, "
-      + "в трубке " + tubes[tubes.length - 1] + " мм — " + h2.toFixed(0) + " мм. "
-      + "Радиус больше в " + (tubes[tubes.length - 1] / tubes[0]).toFixed(0)
-      + " раз — подъём во столько же раз меньше.";
+    out.textContent = theta() === 90 ? "Поверхность плоская. Уровни жидкости в сосуде и в трубках совпадают."
+      : (theta() < 90 ? "Жидкость поднимается" : "Жидкость опускается")
+      + " относительно уровня в сосуде. Во сколько раз меньше радиус, во столько же раз больше разность уровней.";
   }
 """
 
@@ -1079,8 +1007,8 @@ def capillary(theta=20):
         {"tubes": [0.1, 0.2, 0.5, 1.0, 2.0], "rho": 1000, "g": 9.8,
          "sigma": 0.073, "mash": 900, "pxmm": 26},
         controls,
-        hint="Поверхностное натяжение воды 0,073 Н/м. Какой формы поверхность жидкости в "
-             "капилляре при смачивании и при отсутствии смачивания?",
+        hint="Поверхностное натяжение воды 0,073 Н/м. Ширина трубок на рисунке увеличена. Какой формы "
+             "поверхность жидкости в капилляре при смачивании и при отсутствии смачивания?",
         height=330,
     )
 
@@ -1099,10 +1027,8 @@ _EXPANSION = """
   }
   function roots() {
     // границы колебаний: там, где потенциальная энергия равна полной
-    const E = energy();
-    let a = R0, b = R0;
-    for (let r = R0; r > 0.8 * SIG; r -= 0.0005 * SIG) { if (U(r) >= E) { a = r; break; } }
-    for (let r = R0; r < 6 * SIG; r += 0.0005 * SIG) { if (U(r) >= E) { b = r; break; } }
+    const s = Math.sqrt(1 + energy());
+    const a = R0 / (1 + s) ** (1 / 6), b = R0 / (1 - s) ** (1 / 6);
     return { a, b, sred: (a + b) / 2 };
   }
   function init() { phase = 0; }
@@ -1115,7 +1041,7 @@ _EXPANSION = """
     const gx = 60, gy = 26, gw = cv.width - 100, gh = cv.height - 96;
     const rmin = 0.95 * SIG, rmax = 3.2 * SIG;
     const X = (r) => gx + gw * (r - rmin) / (rmax - rmin);
-    const Y = (u) => gy + gh * (u + 1.15) / 1.55;      // энергия от -1.15 до 0.4
+    const Y = (u) => gy + gh * (0.4 - u) / 1.55;      // энергия от -1.15 до 0.4
     // оси
     ctx.strokeStyle = "#c9ced6"; ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1123,7 +1049,7 @@ _EXPANSION = """
     ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + gh); ctx.stroke();
     ctx.fillStyle = "#5b6570"; ctx.font = "11px system-ui";
     ctx.fillText("энергия", 6, gy + 8);
-    ctx.fillText("расстояние между молекулами", gx + gw - 190, Y(0) + 16);
+    ctx.fillText("расстояние между молекулами", gx + gw - 190, Y(0) - 10);
     // кривая потенциальной энергии
     ctx.strokeStyle = "#2f6690"; ctx.lineWidth = 2.2; ctx.beginPath();
     for (let i = 0; i <= 400; i++) {
@@ -1143,8 +1069,9 @@ _EXPANSION = """
     ctx.moveTo(X(sred), gy); ctx.lineTo(X(sred), gy + gh); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#9aa4b0"; ctx.fillText("r₀", X(R0) - 6, gy + gh + 14);
-    ctx.fillStyle = "#e07a5f"; ctx.fillText("среднее", X(sred) - 20, gy + gh + 28);
+    ctx.fillStyle = "#e07a5f"; ctx.fillText("середина", X(sred) - 20, gy + gh + 28);
     // колеблющаяся молекула
+    // Схематически показываем движение между крайними положениями.
     const r = sred + (b - a) / 2 * Math.cos(phase);
     ctx.beginPath(); ctx.arc(X(r), Y(Math.min(U(r), E)), 6, 0, 7);
     ctx.fillStyle = "#d1495b"; ctx.fill();
@@ -1157,12 +1084,10 @@ _EXPANSION = """
     ctx.strokeStyle = "#c9ced6"; ctx.setLineDash([2, 3]);
     ctx.beginPath(); ctx.moveTo(40, yb); ctx.lineTo(40 + r * scale, yb); ctx.stroke();
     ctx.setLineDash([]);
-    const rost = (sred / R0 - 1) * 100;
     el("T-v").textContent = el("T").value;
-    out.textContent = "Ближняя граница колебаний: " + (a / R0).toFixed(3) + " r₀"
-      + "   ·   дальняя: " + (b / R0).toFixed(3) + " r₀"
-      + "   ·   среднее расстояние: " + (sred / R0).toFixed(3) + " r₀"
-      + "   ·   тело расширилось на " + rost.toFixed(1) + " %";
+    out.textContent = "Ближняя граница колебаний: " + decimal(a / R0, 3) + " r₀"
+      + "   ·   дальняя: " + decimal(b / R0, 3) + " r₀"
+      + "   ·   оценка среднего расстояния по полусумме крайних значений " + decimal(sred / R0, 3) + " r₀";
   }
 """
 
@@ -1203,7 +1128,7 @@ _CONTACT = """
   function make(n, x0, x1, v) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 2 * Math.PI, s = v * (0.7 + 0.6 * Math.random());
-      gas.push({ x: x0 + Math.random() * (x1 - x0), y: rg + Math.random() * (BOX_H - 2 * rg),
+      gas.push({ left: x0 < mid, x: x0 + Math.random() * (x1 - x0), y: rg + Math.random() * (BOX_H - 2 * rg),
                  vx: s * Math.cos(a), vy: s * Math.sin(a) });
     }
   }
@@ -1273,8 +1198,8 @@ _CONTACT = """
       if (p.y < rg) { p.y = rg; p.vy = Math.abs(p.vy); }
       if (p.y > BOX_H - rg) { p.y = BOX_H - rg; p.vy = -Math.abs(p.vy); }
       // страховка: сквозь стенку молекулы не проходят
-      if (p.x > mid - rg && p.x < mid) { p.x = mid - rg; p.vx = -Math.abs(p.vx); }
-      if (p.x < mid + rg && p.x >= mid) { p.x = mid + rg; p.vx = Math.abs(p.vx); }
+      if (p.left && p.x > mid - rg) { p.x = mid - rg; p.vx = -Math.abs(p.vx); }
+      if (!p.left && p.x < mid + rg) { p.x = mid + rg; p.vx = Math.abs(p.vx); }
     }
     for (const w of wall) {                    // атомы стенки на пружинах
       w.vx += -P.kt * (w.x - w.hx); w.vy += -P.kt * (w.y - w.hy);
@@ -1310,11 +1235,11 @@ _CONTACT = """
       ctx.stroke();
     }
     const L = sideKE(true) / ke0, R = sideKE(false) / ke0;
-    ctx.fillStyle = "#d1495b"; ctx.fillText("горячий газ", 40, y0 + 12);
-    ctx.fillStyle = "#2f6690"; ctx.fillText("холодный газ", 40, y0 + 24);
-    out.textContent = "Средняя кинетическая энергия молекул (усл. ед.):  слева " + L.toFixed(2)
-      + "   ·   справа " + R.toFixed(2)
-      + (Math.abs(L - R) < 0.12 ? "   ·   тепловое равновесие установилось" : "   ·   энергия переходит через стенку");
+    ctx.fillStyle = "#d1495b"; ctx.fillText("газ слева", 40, y0 + 12);
+    ctx.fillStyle = "#2f6690"; ctx.fillText("газ справа", 40, y0 + 24);
+    out.textContent = "Средняя кинетическая энергия молекул (усл. ед.):  слева " + decimal(L, 2)
+      + "   ·   справа " + decimal(R, 2)
+      + ". Разность по модулю " + decimal(Math.abs(L - R), 2) + ".";
   }
 """
 
@@ -1347,11 +1272,12 @@ _PISTON = """
   // энергия меняется теплопередачей.
   const W = cv.width, BOX_H = P.boxH, GR_H = cv.height - P.boxH, r = P.r;
   const X0 = 60, X1 = W - 60;                          // стенки цилиндра
+  let velocity = 0;
   let gas = [], piston = 16, target = 16, hist = [], frame = 0, dno = 0, ke0 = 1;
   function pistonY(vol) { return BOX_H - vol / 100 * (BOX_H - 16); }
   function avgKE() { let s = 0; for (const p of gas) s += 0.5 * (p.vx * p.vx + p.vy * p.vy); return s / gas.length; }
   function init() {
-    gas = []; hist = []; frame = 0; dno = 0;
+    gas = []; hist = [1]; frame = 0; dno = 0; velocity = 0;
     el("vol").value = 100; piston = target = pistonY(100);
     for (let i = 0; i < P.n; i++) {
       const a = Math.random() * 2 * Math.PI, s = P.v0 * (0.7 + 0.6 * Math.random());
@@ -1375,7 +1301,7 @@ _PISTON = """
     frame++;
     target = pistonY(+el("vol").value);
     const u = Math.sign(target - piston) * Math.min(P.u, Math.abs(target - piston));
-    piston += u;
+    velocity = u; piston += u;
     for (const p of gas) {
       p.x += p.vx; p.y += p.vy;
       if (p.x < X0 + r) { p.x = X0 + r; p.vx = Math.abs(p.vx); }
@@ -1413,25 +1339,30 @@ _PISTON = """
       ctx.fillStyle = "rgb(" + Math.round(60 + 170 * t) + "," + Math.round(120 - 60 * t) + "," + Math.round(200 - 150 * t) + ")";
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
     }
-    const y0 = BOX_H + 8, h = GR_H - 22;
+    const y0 = BOX_H + 22, h = GR_H - 38;
+    const peak = Math.max(2, Math.ceil(Math.max(...hist)));
+    const Y = v => y0 + h * (1 - v / peak);
     ctx.strokeStyle = "#c9ced6"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(34, y0); ctx.lineTo(W - 6, y0); ctx.moveTo(34, y0 + h); ctx.lineTo(W - 6, y0 + h); ctx.stroke();
     ctx.fillStyle = "#5b6570"; ctx.font = "11px system-ui";
-    ctx.fillText("внутренняя энергия газа (усл. ед.)", 40, y0 + 12); ctx.fillText("время →", W - 60, y0 + h + 14);
+    for (const v of [0, 1, peak]) ctx.fillText(String(v), 10, Y(v) + 4);
+    ctx.beginPath(); ctx.moveTo(34, Y(1)); ctx.lineTo(W - 6, Y(1)); ctx.stroke();
+    ctx.fillText("Внутренняя энергия газа U / U₀", 40, y0 - 6); ctx.fillText("время →", W - 60, y0 + h + 14);
     ctx.strokeStyle = "#d1495b"; ctx.lineWidth = 1.8; ctx.beginPath();
-    hist.forEach((v, i) => { const X = 34 + i / 250 * (W - 40), Y = y0 + h * (1 - Math.min(1, v / 3)); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    hist.forEach((v, i) => { const X = 34 + i / 250 * (W - 40); i ? ctx.lineTo(X, Y(v)) : ctx.moveTo(X, Y(v)); });
     ctx.stroke();
     el("vol-v").textContent = el("vol").value + " %";
     const ke = avgKE() / ke0;
-    out.textContent = "Объём газа: " + el("vol").value + " %   ·   средняя кинетическая энергия молекул: "
-      + ke.toFixed(2) + " от начальной"
-      + (Math.abs(u_last()) > 0.01 ? "   ·   поршень движется — над газом совершается работа" : (dno ? "   ·   идёт теплопередача через дно" : ""));
+    const volume = 100 * (BOX_H - piston) / (BOX_H - 16);
+    out.textContent = "Объём газа " + decimal(volume, 1) + " % от начального. U / U₀ = " + decimal(ke, 2) + ". "
+      + (velocity > 0 ? "Поршень совершает работу над газом." : velocity < 0 ?
+        "Газ совершает работу, поднимая поршень." : "Поршень неподвижен.")
+      + (dno ? " Газ обменивается теплотой с дном цилиндра." : "");
   }
-  function u_last() { return target - piston; }
   const db = el("dno");
   if (db) db.onclick = () => {
     dno = dno === 0 ? 1 : (dno === 1 ? -1 : 0);
-    db.textContent = dno === 0 ? "Нагреть дно" : (dno === 1 ? "Охладить дно" : "Убрать нагрев");
+    db.textContent = dno === 0 ? "Нагреть дно" : (dno === 1 ? "Охладить дно" : "Теплоизолировать дно");
   };
 """
 
@@ -1446,7 +1377,7 @@ def piston(n=80):
     """
     controls = (
         '<div class="ps-row">'
-        + _slider("vol", "Объём газа:", 30, 100, 100, 1, " %")
+        + _slider("vol", "Заданный объём:", 30, 100, 100, 1, " %")
         + '<button data-name="dno">Нагреть дно</button>'
         + _buttons()
         + "</div>"
@@ -1466,9 +1397,11 @@ def piston(n=80):
 _CONDUCTION = """
   // Два стержня из атомов, связанных пружинами. Левый край каждого стержня греется,
   // правый — охлаждается. Энергия колебаний передаётся от атома к атому — это и есть
-  // теплопроводность. В верхнем стержне связи жёсткие (металл), в нижнем — слабые.
+  // теплопроводность. В верхнем стержне связи жёсткие, в нижнем — слабые.
   const W = cv.width, COLS = P.cols, ROWS = P.rows, A = P.a, DT = P.dt;
-  let rods = [];
+  let rods = [], frame = 0;
+  const Tref = P.vHot * P.vHot, threshold = 0.0001;
+  el("k2").addEventListener("input", init);
   function kWeak() { return +el("k2").value / 100; }
   function makeRod(y0, k) {
     const nodes = [];
@@ -1479,7 +1412,10 @@ _CONDUCTION = """
     return { nodes: nodes, k: k, y0: y0 };
   }
   function init() {
+    frame = 0;
     rods = [makeRod(P.y1, P.kStrong), makeRod(P.y2, kWeak())];
+    // Массы соответствующих частиц одинаковы. Меняется только жёсткость связей.
+    rods[1].nodes.forEach((q, i) => { q.m = rods[0].nodes[i].m; });
   }
   function force(rod) {
     const n = rod.nodes, k = rod.k;
@@ -1496,20 +1432,36 @@ _CONDUCTION = """
   }
   function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.63; }
   function step() {
-    rods[1].k = kWeak();
-    for (let s = 0; s < P.sub; s++) for (const rod of rods) {
-      force(rod);
-      for (const q of rod.nodes) {
-        if (q.c === 0) {                                  // горячий край: атомы дрожат около мест
-          q.x = q.hx + gauss() * P.ampHot; q.y = q.hy + gauss() * P.ampHot;
-          q.vx = q.vy = 0; q.T = 0.5 * P.vHot * P.vHot; continue;
-        }
-        q.vx += q.fx / q.m * DT; q.vy += q.fy / q.m * DT;
-        if (q.c >= COLS - 3) { q.vx *= P.cool; q.vy *= P.cool; }   // холодный край забирает энергию
-        q.x += q.vx * DT; q.y += q.vy * DT;
-        q.T = 0.97 * q.T + 0.03 * 0.5 * q.m * (q.vx * q.vx + q.vy * q.vy);
+    frame++;
+    for (let s = 0; s < P.sub; s++) {
+      // Для обеих цепочек задаём одни и те же смещения горячего конца.
+      const drive = Array.from({length: ROWS}, () => [gauss() * P.ampHot, gauss() * P.ampHot]);
+      for (const rod of rods) {
+        evolve(rod, drive);
       }
     }
+    for (const rod of rods) {
+      if (!rod.arrival && middle(rod) >= threshold) rod.arrival = frame;
+    }
+  }
+  function evolve(rod, drive) {
+    let row = 0;
+    force(rod);
+    for (const q of rod.nodes) {
+      if (q.c === 0) {                                  // горячий край: атомы дрожат около мест
+        const [dx, dy] = drive[row++];
+        q.x = q.hx + dx; q.y = q.hy + dy;
+        q.vx = q.vy = 0; q.T = 0.5 * P.vHot * P.vHot; continue;
+      }
+      q.vx += q.fx / q.m * DT; q.vy += q.fy / q.m * DT;
+      if (q.c >= COLS - 3) { q.vx *= P.cool; q.vy *= P.cool; }   // холодный край забирает энергию
+      q.x += q.vx * DT; q.y += q.vy * DT;
+      q.T = 0.97 * q.T + 0.03 * 0.5 * q.m * (q.vx * q.vx + q.vy * q.vy);
+    }
+  }
+  function middle(rod) {
+    const mid = (COLS - 1) / 2;
+    return (tempAt(rod, Math.floor(mid)) + tempAt(rod, Math.ceil(mid))) / (2 * Tref);
   }
   function tempAt(rod, c) {
     let s = 0; for (let r = 0; r < ROWS; r++) s += rod.nodes[r * COLS + c].T; return s / ROWS;
@@ -1517,7 +1469,6 @@ _CONDUCTION = """
   function draw() {
     ctx.clearRect(0, 0, W, cv.height);
     ctx.fillStyle = "#fbfcfd"; ctx.fillRect(0, 0, W, cv.height);
-    const Tref = P.vHot * P.vHot;                  // масштаб для цвета
     rods.forEach((rod, idx) => {
       for (const q of rod.nodes) {
         const t = Math.max(0, Math.min(1, q.T / Tref));
@@ -1525,15 +1476,15 @@ _CONDUCTION = """
         ctx.beginPath(); ctx.arc(q.x, q.y, A * 0.36, 0, 7); ctx.fill();
       }
       ctx.fillStyle = "#5b6570"; ctx.font = "12px system-ui";
-      ctx.fillText(idx === 0 ? "жёсткие связи (металл)" : "слабые связи (дерево, пластик)", P.x0, rod.y0 - 10);
+      ctx.fillText(idx === 0 ? "Верхний стержень, жёсткость 1" : "Нижний стержень, жёсткость " + decimal(kWeak(), 2), P.x0, rod.y0 - 10);
       ctx.fillText("нагрев", 8, rod.y0 + A * (ROWS - 1) / 2 + 4);
       ctx.fillText("холод", W - 46, rod.y0 + A * (ROWS - 1) / 2 + 4);
     });
-    el("k2-v").textContent = kWeak().toFixed(2);
-    const c = Math.floor(COLS * 0.75);
-    out.textContent = "Нагрев на ¾ длины стержня (усл. ед.):  металл " + (tempAt(rods[0], c) / Tref).toFixed(2)
-      + "   ·   слабые связи " + (tempAt(rods[1], c) / Tref).toFixed(2)
-      + "   ·   чем жёстче связь между атомами, тем быстрее передаётся энергия колебаний";
+    el("k2-v").textContent = decimal(kWeak(), 2);
+    const result = rod => decimal(middle(rod), 5) + " (порог "
+      + (rod.arrival ? "достигнут на шаге " + rod.arrival : "ещё не достигнут") + ")";
+    out.textContent = "Шаг " + frame + ". Средняя кинетическая энергия в середине стержня, усл. ед. "
+      + "Верхний — " + result(rods[0]) + ", нижний — " + result(rods[1]) + ".";
   }
 """
 
@@ -1542,10 +1493,7 @@ def conduction(cols=44, rows=5):
     """Теплопроводность: колебания атомов передаются по цепочке связей.
 
     Атомы двух стержней связаны пружинами. Левые концы греются, правые
-    охлаждаются. В стержне с жёсткими связями (металл) энергия колебаний бежит
-    к дальнему концу быстро, со слабыми связями — медленно. Это механизм
-    теплопроводности из § 7 учебника: сами атомы остаются на местах, переносится
-    только энергия.
+    охлаждаются. Учитывается только перенос энергии за счёт колебаний атомов.
     """
     controls = (
         '<div class="ps-row">'
@@ -1559,48 +1507,47 @@ def conduction(cols=44, rows=5):
         {"cols": cols, "rows": rows, "a": 14.0, "x0": 60, "y1": 30, "y2": 30 + rows * 14 + 34,
          "dt": 0.25, "kStrong": 1.0, "kh": 0.01, "vHot": 1.6, "ampHot": 1.3, "cool": 0.90, "sub": 2},
         controls,
-        hint="Красным показаны более нагретые участки, синим — холодные. Как быстро "
-             "нагревается дальний конец каждого стержня? Увеличьте жёсткость связей в "
-             "нижнем стержне и повторите опыт.",
+        hint="На каком шаге средняя кинетическая энергия частиц в середине каждого стержня "
+             "впервые достигнет 0,0001 усл. ед.? Измените жёсткость связей и повторите опыт. "
+             "Перенос энергии электронами здесь не учитывается.",
         height=230,
     )
 
 
 _CALORIMETER = """
   // Нагретый металлический цилиндр опускают в воду. Энергия переходит от горячего тела
-  // к холодному тем быстрее, чем больше разность температур; температуры сходятся
-  // к общему значению. Его заранее даёт уравнение теплового баланса — модель это проверяет.
+  // к холодному тем быстрее, чем больше разность температур. Отдельно
+  // учитываем теплообмен воды с окружающим воздухом.
   const W = cv.width, H = cv.height;
   const MATERIALS = [[140, "свинец"], [230, "олово"], [250, "серебро"], [400, "медь"],
                      [460, "железо"], [500, "сталь"], [920, "алюминий"]];
-  let t1 = 0, t2 = 0, time = 0, hist = [], key = "";
+  let t1 = 0, t2 = 0, time = 0, hist = [], peak, every;
+  for (const name of ["m1", "m2", "T1", "c1", "loss"]) el(name).addEventListener("input", init);
   function params() {
     return { m1: +el("m1").value / 1000, c1: +el("c1").value, T1: +el("T1").value,
-             m2: +el("m2").value / 1000, c2: 4200, T2: 20, loss: +el("loss").value / 100 };
+             m2: +el("m2").value / 1000, c2: 4200, T2: 20, loss: +el("loss").value };
   }
   function balance(p) { return (p.c1 * p.m1 * p.T1 + p.c2 * p.m2 * p.T2) / (p.c1 * p.m1 + p.c2 * p.m2); }
   function material(c) {
-    let best = MATERIALS[0];
-    for (const m of MATERIALS) if (Math.abs(m[0] - c) < Math.abs(best[0] - c)) best = m;
-    return Math.abs(best[0] - c) <= 25 ? best[1] : "";
+    const m = MATERIALS.find(([value]) => value === c);
+    return m ? m[1] : "";
   }
   function init() {
-    const p = params(); key = JSON.stringify(p);
+    const p = params(); peak = p.T2; every = P.every;
     t1 = p.T1; t2 = p.T2; time = 0; hist = [[0, t1, t2]];
   }
   function step() {
     const p = params();
-    if (JSON.stringify(p) !== key) { init(); return; }      // сдвинули ползунок — опыт с начала
     for (let s = 0; s < P.sub; s++) {
       const q = P.k * (t1 - t2) * P.dt;                     // теплообмен металл → вода
       t1 -= q / (p.c1 * p.m1);
       t2 += q / (p.c2 * p.m2);
-      const ql = p.loss * P.kl * (t2 - p.T2) * P.dt;        // потери в комнату
+      const ql = p.loss * (t2 - p.T2) * P.dt;        // потери в комнату
       t2 -= ql / (p.c2 * p.m2);
-      time += P.dt;
+      peak = Math.max(peak, t2); time += P.dt;
     }
-    if (time - hist[hist.length - 1][0] >= P.every) hist.push([time, t1, t2]);
-    if (hist.length > 600) hist.shift();
+    if (time - hist[hist.length - 1][0] >= every) hist.push([time, t1, t2]);
+    if (hist.length > 600) { hist = hist.filter((_, i) => i % 2 === 0); every *= 2; }
   }
   function draw() {
     const p = params(), tb = balance(p);
@@ -1614,56 +1561,54 @@ _CALORIMETER = """
     ctx.fillStyle = "#5b6570"; ctx.font = "11px system-ui";
     for (let T = 0; T <= Tmax; T += 20) { ctx.fillText(T + "°", 22, Y(T) + 4);
       ctx.beginPath(); ctx.moveTo(gx - 3, Y(T)); ctx.lineTo(gx, Y(T)); ctx.stroke(); }
-    ctx.fillText("время, с", gx + gw - 52, gy + gh + 16);
+    ctx.fillText("Время, с", gx + gw - 52, gy + gh + 34);
+    for (let i = 0; i <= 5; i++) {
+      const t = i * tmax / 5;
+      ctx.fillText(t.toFixed(0), X(t) - 5, gy + gh + 16);
+    }
     // расчётная температура равновесия — пунктиром
     ctx.strokeStyle = "#2a9d5c"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(gx, Y(tb)); ctx.lineTo(gx + gw, Y(tb)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#2a9d5c"; ctx.fillText("по уравнению баланса: " + tb.toFixed(1) + " °C", gx + 8, Y(tb) - 6);
+    ctx.fillStyle = "#2a9d5c"; ctx.fillText("Без потерь " + decimal(tb, 2) + " °C", gx + 200, 15);
     for (const [idx, color, label] of [[1, "#d1495b", "металл"], [2, "#2f6690", "вода"]]) {
       ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
       hist.forEach((h, i) => { i ? ctx.lineTo(X(h[0]), Y(h[idx])) : ctx.moveTo(X(h[0]), Y(h[idx])); });
       ctx.stroke();
-      ctx.fillStyle = color; ctx.fillText(label, X(hist[hist.length - 1][0]) + 6, Y(hist[hist.length - 1][idx]) + 4);
+      ctx.fillStyle = color; ctx.fillText(label, gx + (idx - 1) * 90, 15);
     }
     const mat = material(p.c1);
     el("m1-v").textContent = el("m1").value + " г"; el("m2-v").textContent = el("m2").value + " г";
-    el("T1-v").textContent = el("T1").value + " °C"; el("loss-v").textContent = el("loss").value + " %";
+    el("T1-v").textContent = el("T1").value + " °C"; el("loss-v").textContent = decimal(p.loss, 2) + " Вт/К";
     el("c1-v").textContent = el("c1").value + " Дж/(кг·°C)" + (mat ? " — " + mat : "");
-    const gap = Math.abs(t1 - t2);
-    out.textContent = "Сейчас: металл " + t1.toFixed(1) + " °C, вода " + t2.toFixed(1) + " °C"
-      + (gap < 0.3 ? "   ·   равновесие: " + t2.toFixed(1) + " °C" + (p.loss > 0 ? " — ниже расчётного из-за потерь" : " — как и предсказывает уравнение")
-                   : "   ·   теплообмен идёт, разность " + gap.toFixed(1) + " °C");
+    out.textContent = "Время " + decimal(time, 1) + " с. Температура металла " + decimal(t1, 2)
+      + " °C, воды " + decimal(t2, 2) + " °C. Максимальная температура воды " + decimal(peak, 2) + " °C. "
+      + (p.loss > 0 ? "Мощность теплоотдачи в комнату " + decimal(p.loss * (t2 - p.T2), 2) + " Вт."
+        : "Разность температур " + decimal(Math.abs(t1 - t2), 2) + " °C.");
   }
 """
 
 
 def calorimeter():
-    """Калориметр: нагретый металл в воде, температуры сходятся к общей.
-
-    Скорость передачи энергии пропорциональна разности температур, поэтому кривые
-    сближаются сначала быстро, потом всё медленнее. Пунктир — температура, которую
-    заранее даёт уравнение теплового баланса; модель с ним сходится. Ползунок потерь
-    показывает, почему в реальной лабораторной результат выходит чуть ниже расчёта.
-    """
+    """Теплообмен металла с водой и воды с окружающим воздухом."""
     controls = (
         '<div class="ps-row">'
-        + _slider("c1", "Теплоёмкость металла:", 140, 920, 400, 10)
+        + _slider("c1", "Удельная теплоёмкость металла:", 140, 920, 400, 10)
         + _slider("m1", "Масса металла:", 50, 500, 200, 10)
         + _slider("T1", "Его температура:", 40, 100, 90, 1)
         + "</div><div class=\"ps-row\">"
         + _slider("m2", "Масса воды (20 °C):", 100, 500, 200, 10)
-        + _slider("loss", "Потери в комнату:", 0, 100, 0, 5)
+        + _slider("loss", "Теплоотдача в комнату:", 0, 1.5, 0, 0.05)
         + _buttons()
         + "</div>"
     )
     return _build(
         "Калориметр: металл в воде",
         _CALORIMETER,
-        {"k": 8.0, "kl": 1.5, "dt": 0.02, "sub": 4, "every": 0.25},
+        {"k": 8.0, "dt": 0.02, "sub": 4, "every": 0.25},
         controls,
-        hint="Рассчитайте температуру смеси по уравнению теплового баланса. Сравните её с "
-             "показаниями термометра в модели. Как изменится результат, если учесть потери "
-             "теплоты?",
+        hint="Пунктиром показана температура, которая установится без потерь теплоты. "
+             "Увеличьте теплоотдачу в комнату. До какой температуры нагреется вода? "
+             "Как будет меняться её температура дальше? В комнате 20 °C.",
         height=300,
     )
 
@@ -1675,7 +1620,8 @@ _HEATING = """
   // и мощность, и видно, как от них зависят наклоны и длина «полки».
   const W = cv.width, H = cv.height;
   const C_ICE = 2100, C_WATER = 4200, LAMBDA = 3.4e5, L_VAPOR = 2.3e6, T0 = -40, T_END = 100;
-  let time = 0, running_t = 0;
+  let time = 0, frame = 0;
+  for (const name of ["m", "P"]) el(name).addEventListener("input", init);
   function params() { return { m: +el("m").value / 1000, P: +el("P").value }; }
   function stages(p) {
     const q1 = C_ICE * p.m * (0 - T0), q2 = LAMBDA * p.m, q3 = C_WATER * p.m * T_END;
@@ -1685,12 +1631,16 @@ _HEATING = """
   function tempAt(p, s, tau) {
     if (tau <= s.t1) return T0 + (0 - T0) * tau / s.t1;
     if (tau <= s.t1 + s.t2) return 0;
-    if (tau <= s.t1 + s.t2 + s.t3) return T_END * (tau - s.t1 - s.t2) / s.t3;
+    if (tau < s.t1 + s.t2 + s.t3) return T_END * (tau - s.t1 - s.t2) / s.t3;
     return T_END;                                  // кипение: температура стоит на 100 °C
   }
-  function init() { time = 0; }
-  function step() { const p = params(), s = stages(p); const total = s.t1 + s.t2 + s.t3 + s.t4;
-    time += total / P.frames; if (time > total * 1.08) time = total * 1.08; }
+  function init() { time = 0; frame = 0; }
+  function step() {
+    if (frame >= P.frames) return;
+    const s = stages(params());
+    time = (s.t1 + s.t2 + s.t3 + s.t4) * (++frame / P.frames);
+  }
+  function duration(t) { return Number(t.toFixed(2)).toString().replace(".", ",") + " с"; }
   function draw() {
     const p = params(), s = stages(p), total = s.t1 + s.t2 + s.t3 + s.t4;
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#fbfcfd"; ctx.fillRect(0, 0, W, H);
@@ -1701,38 +1651,49 @@ _HEATING = """
     ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(gx, Y(0)); ctx.lineTo(gx + gw, Y(0)); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#5b6570"; ctx.font = "11px system-ui";
     for (const T of [-40, -20, 0, 20, 40, 60, 80, 100]) ctx.fillText(T + "°", 24, Y(T) + 4);
-    ctx.fillText("время, мин", gx + gw - 60, gy + gh + 16);
-    for (let mn = 0; mn <= total * 1.08 / 60; mn += Math.max(1, Math.round(total / 60 / 8))) {
-      ctx.fillText(String(mn), X(mn * 60) - 4, gy + gh + 16);
+    ctx.fillText("Время, с", gx + gw - 60, gy + gh + 34);
+    const scale = 10 ** Math.floor(Math.log10(total / 7));
+    const tick = [1, 2, 5, 10].find(v => scale * v >= total / 10) * scale;
+    ctx.textAlign = "center";
+    for (let t = 0; t <= total * 1.08; t += tick) {
+      ctx.fillText(String(t), X(t), gy + gh + 16);
+      ctx.beginPath(); ctx.moveTo(X(t), gy + gh); ctx.lineTo(X(t), gy + gh + 4); ctx.stroke();
     }
+    ctx.textAlign = "left";
     // полный график бледно, пройденная часть — ярко
     const drawTo = (upto, color, width) => {
       ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
-      for (let i = 0; i <= 300; i++) { const tau = upto * i / 300; const T = tempAt(p, s, tau);
-        i ? ctx.lineTo(X(tau), Y(T)) : ctx.moveTo(X(tau), Y(T)); }
+      ctx.moveTo(X(0), Y(T0));
+      for (const tau of [s.t1, s.t1 + s.t2, s.t1 + s.t2 + s.t3, total]) {
+        const t = Math.min(tau, upto);
+        ctx.lineTo(X(t), Y(tempAt(p, s, t)));
+        if (tau >= upto) break;
+      }
       ctx.stroke();
     };
-    drawTo(total * 1.08, "rgba(120,130,140,0.35)", 1.5);
+    drawTo(total, "rgba(120,130,140,0.35)", 1.5);
     drawTo(time, "#d1495b", 2.5);
     const Tn = tempAt(p, s, time);
     ctx.beginPath(); ctx.arc(X(time), Y(Tn), 5, 0, 7); ctx.fillStyle = "#d1495b"; ctx.fill();
     // подписи участков
     ctx.fillStyle = "#2f6690"; ctx.font = "12px system-ui";
-    ctx.fillText("лёд нагревается", X(s.t1 * 0.05), Y(-22));
-    ctx.fillText("лёд тает, t = 0 °C", X(s.t1 + s.t2 * 0.15), Y(0) - 8);
-    ctx.fillText("вода нагревается", X(s.t1 + s.t2 + s.t3 * 0.35), Y(55));
-    if (P.boil) ctx.fillText("вода кипит, t = 100 °C", X(s.t1 + s.t2 + s.t3 + s.t4 * 0.2), Y(100) - 8);
+    ctx.fillText("Нагрев льда", X(s.t1) + 10, Y(-26));
+    ctx.fillText("Плавление", X(s.t1) + 2, Y(0) - 25);
+    ctx.fillText(duration(s.t2), X(s.t1) + 2, Y(0) - 9);
+    ctx.fillText("Нагрев воды", X(s.t1 + s.t2 + s.t3 * 0.6) + 12, Y(55));
+    if (P.boil) ctx.fillText("Кипение, " + duration(s.t4), X(s.t1 + s.t2 + s.t3 + s.t4 * 0.25), Y(100) - 7);
     el("m-v").textContent = el("m").value + " г"; el("P-v").textContent = el("P").value + " Вт";
     const t123 = s.t1 + s.t2 + s.t3;
-    const faza = time <= s.t1 ? "лёд, " + Tn.toFixed(0) + " °C" : time <= s.t1 + s.t2
-      ? "лёд + вода при 0 °C, растаяло " + Math.min(100, 100 * (time - s.t1) / s.t2).toFixed(0) + " %"
-      : time <= t123 || !P.boil ? "вода, " + Tn.toFixed(0) + " °C"
-      : "вода кипит при 100 °C, испарилось " + Math.min(100, 100 * (time - t123) / s.t4).toFixed(0) + " %";
-    out.textContent = "Сейчас: " + faza + "   ·   нагрев льда до 0 °C: " + (s.t1 / 60).toFixed(1)
-      + " мин (" + (s.q1 / 1000).toFixed(0) + " кДж)   ·   плавление: " + (s.t2 / 60).toFixed(1)
-      + " мин (" + (s.q2 / 1000).toFixed(0) + " кДж)   ·   нагрев воды до 100 °C: " + (s.t3 / 60).toFixed(1)
-      + " мин (" + (s.q3 / 1000).toFixed(0) + " кДж)"
-      + (P.boil ? "   ·   кипение: " + (s.t4 / 60).toFixed(1) + " мин (" + (s.q4 / 1000).toFixed(0) + " кДж)" : "");
+    const faza = time >= total ? (P.boil ? "Вся вода превратилась в пар при 100 °C." : "Вода нагрелась до 100 °C.")
+      : time < s.t1 ? "Лёд, " + decimal(Tn, 1) + " °C."
+      : time < s.t1 + s.t2 ? "При 0 °C растаяло " + Math.floor(100 * (time - s.t1) / s.t2) + " % льда."
+      : time < t123 ? "Вода, " + decimal(Tn, 1) + " °C."
+      : "Вода кипит при 100 °C. Испарилось " + Math.floor(100 * (time - t123) / s.t4) + " % воды.";
+    const values = (t, q) => duration(t) + " (" + decimal(t / 60, 2)
+      + " мин), " + Number((q / 1000).toFixed(2)).toString().replace(".", ",") + " кДж.";
+    out.textContent = "Прошло " + duration(time) + " из " + duration(total) + ". " + faza
+      + " Нагрев льда — " + values(s.t1, s.q1) + " Плавление — " + values(s.t2, s.q2)
+      + " Нагрев воды — " + values(s.t3, s.q3) + (P.boil ? " Кипение — " + values(s.t4, s.q4) : "");
   }
 """
 
@@ -1747,7 +1708,7 @@ def heating_curve(boil=False):
     """
     controls = (
         '<div class="ps-row">'
-        + _slider("m", "Масса льда:", 50, 500, 200, 10)
+        + _slider("m", "Масса льда:", 50, 1000, 1000 if boil else 200, 10)
         + _slider("P", "Мощность нагревателя:", 100, 1000, 500, 50)
         + _buttons()
         + "</div>"
@@ -1757,25 +1718,22 @@ def heating_curve(boil=False):
         _HEATING,
         {"frames": 900 if not boil else 1500, "boil": boil},
         controls,
-        hint="Какой процесс идёт на горизонтальном участке графика? Удвойте массу вещества "
-             "и сравните продолжительность этого процесса при той же мощности нагревателя.",
+        hint="При изменении массы или мощности опыт начинается заново. По горизонтали масштаб "
+             "меняется. Сравните время плавления в секундах для двух разных масс при одной мощности.",
         height=320,
     )
 
 
 _EVAPORATION = """
-  // Капля жидкости на дне сосуда. Молекулы притягиваются (Леннард-Джонс), и вырваться
-  // с поверхности могут только самые быстрые. Уходя, они уносят избыток энергии —
-  // жидкость остывает. Если пар над каплей всё время убирать («ветер»), испарение идёт
-  // без остановки; если пар копится, молекулы возвращаются — наступает динамическое
-  // равновесие, а число молекул пара перестаёт расти.
+  // Считаем переходы в обоих направлениях через условную границу над каплей.
   const SIG = P.sigma, EPS = P.eps, RC = 2.5 * SIG, RC2 = RC * RC, DT = P.dt, SUB = P.sub, N = P.n;
   const SURF = cv.height * P.surf;               // условная граница «жидкость — пар»
-  let p = [], ke0 = 1, ushlo = 0, frame = 0, key = "";
+  let p = [], ke0 = 1, ushlo = 0, frame = 0, history = [];
+  el("T").addEventListener("input", init);
   function wind() { return +el("wind").value / 100; }
   function tstart() { return +el("T").value / 100; }
   function init() {
-    p = []; ushlo = 0; frame = 0; key = el("T").value;
+    p = []; ushlo = 0; frame = 0; history = [];
     const cols = Math.ceil(Math.sqrt(N * 2.2)), rows = Math.ceil(N / cols), step = 1.12 * SIG;
     const x0 = (cv.width - cols * step) / 2, y0 = cv.height - 12 - rows * step * 0.87;
     const v = Math.sqrt(2 * tstart());
@@ -1797,7 +1755,7 @@ _EVAPORATION = """
       const kk = Math.sqrt(tstart() / Math.max(s / p.length, 1e-6));
       for (const q of p) { q.vx *= kk; q.vy *= kk; }
     }
-    ke0 = liquidKE() || 1;
+    ke0 = belowKE() || 1;
   }
   function forces() {
     for (const q of p) { q.fx = 0; q.fy = P.g; }
@@ -1809,17 +1767,22 @@ _EVAPORATION = """
       p[i].fx -= f * dx; p[i].fy -= f * dy; p[j].fx += f * dx; p[j].fy += f * dy;
     }
   }
-  function isLiquid(q) { return q.y > SURF; }
-  function liquidKE() {
+  function belowLine(q) { return q.y > SURF; }
+  function belowKE() {
     let s = 0, n = 0;
-    for (const q of p) if (isLiquid(q)) { s += 0.5 * (q.vx * q.vx + q.vy * q.vy); n++; }
+    for (const q of p) if (belowLine(q)) { s += 0.5 * (q.vx * q.vx + q.vy * q.vy); n++; }
     return n ? s / n : 0;
   }
   function step() {
-    if (el("T").value !== key) { init(); return; }       // сменили начальную температуру — заново
     frame++;
+    const counts = {up: 0, down: 0};
     for (let s = 0; s < SUB; s++) {
-      for (const q of p) { q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT; q.x += q.vx * DT; q.y += q.vy * DT; }
+      for (const q of p) {
+        const below = belowLine(q);
+        q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
+        q.x += q.vx * DT; q.y += q.vy * DT;
+        if (below !== belowLine(q)) below ? counts.up++ : counts.down++;
+      }
       forces();
       for (const q of p) {
         q.vx += 0.5 * q.fx * DT; q.vy += 0.5 * q.fy * DT;
@@ -1829,6 +1792,8 @@ _EVAPORATION = """
         if (q.y < 5) { q.y = 5; q.vy = Math.abs(q.vy); }
       }
     }
+    history.push(counts);
+    if (history.length > 600) history.shift();
     // ветер: каждую молекулу пара в верхней части сосуда уносит с заданной вероятностью
     if (wind() > 0) {
       const keep = [];
@@ -1844,36 +1809,30 @@ _EVAPORATION = """
     ctx.strokeStyle = "#c9ced6"; ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(0, SURF); ctx.lineTo(cv.width, SURF); ctx.stroke(); ctx.setLineDash([]);
     for (const q of p) {
-      ctx.fillStyle = isLiquid(q) ? "#3a8fb7" : "#d1495b";
+      ctx.fillStyle = belowLine(q) ? "#3a8fb7" : "#d1495b";
       ctx.beginPath(); ctx.arc(q.x, q.y, SIG * 0.4, 0, 7); ctx.fill();
     }
-    const nl = p.filter(isLiquid).length, nv = p.length - nl;
+    const nl = p.filter(belowLine).length, nv = p.length - nl;
     el("wind-v").textContent = el("wind").value + " %"; el("T-v").textContent = el("T").value;
     ctx.fillStyle = "#5b6570"; ctx.font = "12px system-ui";
-    ctx.fillText("молекул пара: " + nv, 12, 20);
-    ctx.fillText("унесено ветром: " + ushlo, 12, 38);
-    const ke = liquidKE() / ke0;
-    out.textContent = "В жидкости " + nl + " молекул   ·   средняя кинетическая энергия молекул жидкости: "
-      + ke.toFixed(2) + " от начальной"
-      + (wind() > 0 ? "   ·   быстрые уходят безвозвратно — жидкость остывает"
-                    : "   ·   пар копится и частично возвращается — динамическое равновесие");
+    ctx.fillText("Выше линии " + nv, 12, 20);
+    ctx.fillText("Унесено ветром " + ushlo, 12, 38);
+    const ke = belowKE() / ke0;
+    const up = history.reduce((a, b) => a + b.up, 0), down = history.reduce((a, b) => a + b.down, 0);
+    out.textContent = "Шаг " + frame + ". " + (wind() ? "Часть пара может унести ветер." : "Сосуд закрыт.")
+      + " Число переходов через пунктир вверх — " + up + ", вниз — " + down
+      + ". Число шагов наблюдения " + history.length + ". Молекул ниже линии " + nl + "."
+      + (nl ? " Отношение их средней кинетической энергии к начальной " + decimal(ke, 2) + "." : "");
   }
 """
 
 
 def evaporation(n=110):
-    """Испарение на уровне молекул: с поверхности жидкости уходят самые быстрые.
-
-    Молекулы капли притягиваются друг к другу; вырваться наверх могут лишь те, чья
-    скорость заметно выше средней. Улетая, они забирают избыток энергии, и средняя
-    кинетическая энергия оставшихся молекул падает — жидкость остывает при испарении
-    (§ 19). Ползунок «ветер» уносит пар из сосуда: испарение ускоряется. Без ветра пар
-    копится, молекулы возвращаются — устанавливается динамическое равновесие (§ 18).
-    """
+    """Переходы молекул через условную границу над каплей с ветром и без ветра."""
     controls = (
         '<div class="ps-row">'
         + _slider("wind", "Ветер (уносит пар):", 0, 100, 0, 5)
-        + _slider("T", "Начальная температура (усл.):", 50, 95, 75, 1)
+        + _slider("T", "Начальная температура (усл.):", 50, 95, 95, 1)
         + _buttons()
         + "</div>"
     )
@@ -1883,8 +1842,9 @@ def evaporation(n=110):
         {"n": n, "sigma": 13.0, "eps": 1.0, "dt": 0.06, "sub": 3, "fmax": 6.0, "g": 0.004,
          "surf": 0.55, "windRate": 0.2, "warm": 250},
         controls,
-        hint="Часть вылетевших из капли молекул возвращается в неё. Усильте ветер. Как "
-             "меняются число возвращающихся молекул и температура капли?",
+        hint="Синим показаны молекулы ниже пунктирной линии, красным выше неё. "
+             "Счёт ведётся за последние 600 шагов. Сравните число переходов вверх и вниз. Повторите опыт несколько раз "
+             "с ветром и без ветра при одной и той же начальной температуре.",
         height=300,
     )
 
@@ -1893,15 +1853,20 @@ _ENGINE = """
   // Схема четырёхтактного двигателя внутреннего сгорания: впуск, сжатие, рабочий ход,
   // выпуск. Справа — куда уходит энергия топлива: полезная работа и потери.
   const W = cv.width, H = cv.height;
-  const CX = 180, TOP = 40, BOT = 230, CW = 110;        // цилиндр
+  const CX = 180, TOP = 40, BOT = 190, CW = 110;
+  const r = 55, rod = 140, pin = 7, clearance = 20;
+  const crankY = TOP + clearance + pin + rod + r;
   let theta = 0, molecules = [];
   function eta() { return +el("eta").value / 100; }
   function fuel() { return +el("fuel").value; }         // мг топлива за цикл
-  function pistonY() { return TOP + 30 + (BOT - TOP - 60) * (1 - Math.cos(theta)) / 2; }
+  function pistonY() {
+    const dx = r * Math.sin(theta);
+    return crankY - r * Math.cos(theta) - Math.sqrt(rod * rod - dx * dx) - pin;
+  }
   function stroke() { return Math.floor((theta / Math.PI) % 4); }
   function init() {
     theta = 0; molecules = [];
-    for (let i = 0; i < 60; i++) molecules.push({ u: Math.random(), v: Math.random(), a: Math.random() * 6.28 });
+    for (let i = 0; i < 60; i++) molecules.push({ u: Math.random(), v: Math.random(), rank: i / 60 });
   }
   function step() { theta += P.speed; if (theta > 8 * Math.PI) theta -= 8 * Math.PI; }
   function draw() {
@@ -1922,17 +1887,17 @@ _ENGINE = """
     const hot = s === 2, dens = s === 1 || s === 2;
     for (const m of molecules) {
       const x = CX - CW / 2 + 8 + m.u * (CW - 16), y = TOP + 6 + m.v * Math.max(4, py - TOP - 12);
-      if (s === 0 && m.v > (theta % Math.PI) / Math.PI) continue;          // на впуске газ ещё входит
-      if (s === 3 && m.v < (theta % Math.PI) / Math.PI) continue;          // на выпуске газ выходит
+      if ((s === 0 || s === 3) && m.rank >= (py - TOP) / (clearance + 2 * r)) continue;
       ctx.fillStyle = hot ? "#d1495b" : (s === 3 ? "#8a94a0" : "#3a8fb7");
       ctx.beginPath(); ctx.arc(x, y, dens ? 3.6 : 3, 0, 7); ctx.fill();
     }
     ctx.fillStyle = "#8a94a0"; ctx.fillRect(CX - CW / 2 + 2, py, CW - 4, 14);
     // шатун и коленчатый вал
-    const crankY = BOT + 45, r = (BOT - TOP - 60) / 4;
     const kx = CX + r * Math.sin(theta), ky = crankY - r * Math.cos(theta);
     ctx.strokeStyle = "#5b6570"; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(CX, py + 14); ctx.lineTo(kx, ky); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(CX, py + pin); ctx.lineTo(kx, ky); ctx.lineTo(CX, crankY); ctx.stroke();
+    ctx.fillStyle = "#5b6570"; ctx.beginPath(); ctx.arc(CX, py + pin, 5, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(CX, crankY, 6, 0, 7); ctx.fill();
     ctx.beginPath(); ctx.arc(CX, crankY, r, 0, 7); ctx.lineWidth = 2; ctx.stroke();
     ctx.beginPath(); ctx.arc(kx, ky, 6, 0, 7); ctx.fillStyle = "#5b6570"; ctx.fill();
     ctx.fillStyle = "#2f6690"; ctx.font = "600 14px system-ui"; ctx.fillText(names[s], 30, H - 12);
@@ -1945,15 +1910,16 @@ _ENGINE = """
     ctx.fillStyle = "#d1495b"; ctx.fillRect(bx + bw * eta(), by, bw * (1 - eta()), bh);
     ctx.fillStyle = "#1f2d3a"; ctx.font = "12px system-ui";
     ctx.fillText("полезная работа A = " + A.toFixed(0) + " Дж (" + (eta() * 100).toFixed(0) + " %)", bx, by + bh + 18);
-    ctx.fillText("отдано в выхлоп и охлаждение Q₂ = " + Q2.toFixed(0) + " Дж (" + ((1 - eta()) * 100).toFixed(0) + " %)", bx, by + bh + 36);
+    ctx.fillText("потери за цикл Q₂ = " + Q2.toFixed(0) + " Дж (" + ((1 - eta()) * 100).toFixed(0) + " %)", bx, by + bh + 36);
     ctx.fillStyle = "#5b6570";
-    ctx.fillText("КПД = A / Q₁ · 100 %  — доля энергии топлива, ставшая работой", bx, by + bh + 62);
-    ctx.fillText("Один рабочий цикл — четыре хода поршня и два оборота вала.", bx, by + bh + 90);
-    ctx.fillText("Работу совершает только третий такт; остальные три идут за счёт", bx, by + bh + 108);
-    ctx.fillText("инерции маховика или других цилиндров.", bx, by + bh + 126);
+    ctx.fillText("КПД = A / Q₁ · 100 %. Здесь A — работа на валу за цикл.", bx, by + bh + 62);
+    ctx.fillText("В потери входят и затраты энергии на преодоление трения.", bx, by + bh + 80);
+    ctx.fillText("За четыре хода поршня вал делает два оборота.", bx, by + bh + 110);
+    ctx.fillText("При сжатии поршень совершает работу над газом,", bx, by + bh + 128);
+    ctx.fillText("при рабочем ходе газ совершает работу над поршнем.", bx, by + bh + 146);
     el("eta-v").textContent = el("eta").value + " %"; el("fuel-v").textContent = el("fuel").value + " мг";
-    out.textContent = names[s] + "   ·   КПД " + el("eta").value + " %: из " + Q1.toFixed(0) + " Дж топлива в работу переходит "
-      + A.toFixed(0) + " Дж, остальное уносят выхлопные газы и система охлаждения";
+    out.textContent = names[s] + ". Наибольший объём газа в цилиндре в "
+      + decimal((clearance + 2 * r) / clearance, 1) + " раза больше наименьшего.";
   }
 """
 
@@ -1981,5 +1947,5 @@ def engine():
         controls,
         hint="Проследите за клапанами в течение двух оборотов коленчатого вала. На каких "
              "тактах открыт впускной клапан, на каких выпускной? Когда проскакивает искра?",
-        height=300,
+        height=365,
     )
